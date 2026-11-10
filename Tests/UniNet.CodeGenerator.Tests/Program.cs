@@ -68,12 +68,50 @@ internal static class Program
         var generator = (IIncrementalGenerator)Activator.CreateInstance(generatorType)!;
 
         // ── main pass: generate + compile + emit ──
-        CSharpGeneratorDriver.Create(new[] { generator })
+        GeneratorDriver mainDriver = CSharpGeneratorDriver.Create(new[] { generator })
             .RunGeneratorsAndUpdateCompilation(
                 CSharpCompilation.Create("UniNet.Tests.Headless", trees, refs, options),
                 out var updated, out var genDiags);
         Check(genDiags.All(d => d.Severity != DiagnosticSeverity.Error),
             "main driver pass — no error diagnostics (got: " + string.Join(",", genDiags.Select(d => d.Id)) + ")");
+
+        // ── pre-auth system-wire hardening — assertions on the EMITTED hub, not on a string template: wires 7/8/10/12/15
+        // bypass the CON-001 approval gate by design, so each one must carry its own rate cap, quiet malformed drops, and
+        // (wire 12) an approval gate plus a payload bound before parsing.
+        string generatedHub = string.Concat(mainDriver.GetRunResult().Results
+            .SelectMany(r => r.GeneratedSources)
+            .Select(s => s.SourceText.ToString()));
+
+        var systemWires = new[] { "__VersionDeclaration_Requested", "__Ping_Requested", "__ResumeRequest_Requested", "__SceneLoaded_Requested", "__IntentionalLeave_Requested" };
+        Check(systemWires.All(w => GeneratedHandler(generatedHub, w).Contains("AllowsSystemWire", StringComparison.Ordinal)),
+            "pre-auth hardening — every system-wire handler (7/8/10/12/15) emits the AllowsSystemWire rate gate (missing: "
+            + string.Join(",", systemWires.Where(w => !GeneratedHandler(generatedHub, w).Contains("AllowsSystemWire", StringComparison.Ordinal))) + ")");
+
+        string quietWires = string.Concat(new[] { "__VersionDeclaration_Requested", "__Ping_Requested", "__SceneLoaded_Requested" }
+            .Select(w => GeneratedHandler(generatedHub, w)));
+        Check(quietWires.Length > 0
+              && !quietWires.Contains("Debug.LogException", StringComparison.Ordinal)
+              && quietWires.Contains("ReportMalformedSystemWire", StringComparison.Ordinal),
+            "pre-auth hardening — wires 7/8/12 drop malformed payloads quietly (ReportMalformedSystemWire, no remote-triggered Debug.LogException)");
+
+        string sceneReport = GeneratedHandler(generatedHub, "__SceneLoaded_Requested");
+        Check(sceneReport.Contains("IsVersionApproved", StringComparison.Ordinal)
+              && sceneReport.Contains("MaxSceneLoadedPayloadBytes", StringComparison.Ordinal)
+              && sceneReport.Contains("ReportUnapprovedSystemWire", StringComparison.Ordinal),
+            "pre-auth hardening — wire 12 blocks unapproved senders (counted) and bounds the payload BEFORE parsing");
+
+        // Wiring, not just presence: a mis-wired branch (e.g. the unapproved path bumping the malformed counter) would
+        // still satisfy the presence checks above. Pin the ORDER the handler must keep, and that the quiet-drop counter
+        // is reachable from more than one rejection branch (bound, trailing-byte, catch).
+        int unapprovedAt = sceneReport.IndexOf("ReportUnapprovedSystemWire", StringComparison.Ordinal);
+        int boundAt = sceneReport.IndexOf("MaxSceneLoadedPayloadBytes", StringComparison.Ordinal);
+        int parseAt = sceneReport.IndexOf("ReadString", StringComparison.Ordinal);
+        int queueAt = sceneReport.IndexOf("OnClientSceneLoaded", StringComparison.Ordinal);
+        int malformedHits = sceneReport.Split(new[] { "ReportMalformedSystemWire" }, StringSplitOptions.None).Length - 1;
+        Check(unapprovedAt >= 0 && boundAt >= 0 && parseAt >= 0 && queueAt >= 0
+              && unapprovedAt < queueAt && boundAt < parseAt && parseAt < queueAt && malformedHits >= 2,
+            "pre-auth hardening — wire 12 keeps gate→bound→parse→queue order and counts malformed drops on every rejection branch"
+            + " (unapproved=" + unapprovedAt + " bound=" + boundAt + " parse=" + parseAt + " queue=" + queueAt + " malformedBranches=" + malformedHits + ")");
 
         using var pe = new MemoryStream();
         var emit = updated!.Emit(pe);
@@ -428,6 +466,20 @@ internal static class Program
     }
 
     private static SyntaxTree Parse(string text) => CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.CSharp10));
+
+    /// <summary>One emitted hub member, sliced from its signature to the next 8-space-indented closing brace (the member
+    /// boundary in the generated files). Empty when the member is absent — a missing gate then reads as a failed check.
+    /// Matches on "name(long senderConnId", so it can never hit the `MethodCallActions.Add(id, __X_Requested)` registration.</summary>
+    private static string GeneratedHandler(string source, string name)
+    {
+        int start = source.IndexOf(name + "(long senderConnId", StringComparison.Ordinal);
+        if (start < 0) return string.Empty;
+        int end = source.IndexOf("\n        }", start, StringComparison.Ordinal);
+        int open = source.IndexOf('(', start);   // the CURRENT signature's parameter list — searching from start+1 would re-find it and truncate the slice
+        int next = open < 0 ? -1 : source.IndexOf("(long senderConnId", open + 1, StringComparison.Ordinal);
+        if (next > 0 && (end < 0 || next < end)) end = next;   // never bleed into a sibling handler
+        return end < 0 ? source.Substring(start) : source.Substring(start, end - start);
+    }
 
     private static string? FindRepoRoot(string start)
     {

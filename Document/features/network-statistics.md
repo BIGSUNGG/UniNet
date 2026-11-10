@@ -35,6 +35,8 @@ Debug.Log($"RTT {UniNetEnvironment.Client.RoundTripTimeMs:F0}ms · ↓{UniNetEnv
 ## 동작 상세
 
 - 카운터 계상 시점: 송신 — `SendRPC` 호출 직전(페이로드 확정 후) / 수신 — 핸들러 진입(페이로드 파싱 전). 크래시·유실로 소실된 송신도 계상된다(시도 기준)
+- **`NetworkServer.UnapprovedServerRpcDrops`** — 승인 전 연결의 게임 ServerRpc 조용 드롭 집계(대회 0.6.0).
+- **사전 인증 시스템 와이어 상한·카운터 (2026-11-10)** — 시스템 와이어(7/8/10/12/15)는 CON-001 승인 게이트를 설계상 우회하므로 자체 자원 상한을 가진다: `SystemWireRateLimitPerSecond`(기본 32/s, 0=무제한) 연결당 고정 창 → 초과분은 조용 드롭하고 `SystemWireDrops`/`GetSystemWireDrops(connId)`로만 관측된다. 파싱 불가·크기 초과·잔여 바이트 메시지는 `MalformedSystemWireDrops`, 미승인 연결의 씬 보고는 `UnapprovedSystemWireDrops`로 집계된다. 세 카운터 모두 로그가 아니라 카운터로만 관측하는 것이 계약이다(원격이 유발하는 무제한 스택트레이스 로그 차단, 감사 R1-F01~F03).
 - RTT EMA는 클램프(음수 여행 불가)하며 서버 보관값은 다음 핑까지 최대 1초 지연
 - 테스트 채널(RecordingChannel) 경로는 계측되지 않는다 — 카운터는 생성 허브(실세션) 경로 전용. EditMode는 카운터 객체·큐 깊이 단위 검증, 실측은 PlayMode 루프백
 
@@ -45,5 +47,7 @@ Debug.Log($"RTT {UniNetEnvironment.Client.RoundTripTimeMs:F0}ms · ↓{UniNetEnv
 - 2026-10-12: EditMode 90/90 · PlayMode 23/23 (MCP 에디터)
 
 ## 변경 이력
+
+- 2026-11-10 — 사전 인증 시스템 와이어 상한·조용 드롭 카운터 3종과 연결별 창 추가(감사 R1). wire 8/12 페이로드 상한(`MaxRttReportPayloadBytes`=64·`MaxSceneLoadedPayloadBytes`=512)과 잔여 바이트 검사 도입.
 
 - 2026-10-12 — 최초 구현 (ADR-0029, 제너레이터 0.2.4)

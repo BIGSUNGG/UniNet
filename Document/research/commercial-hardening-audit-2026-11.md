@@ -1,0 +1,129 @@
+# 상용 강화 반복 감사 원장 — 2026-11
+
+goal `20261110140734-b58vqh`의 원장이다. 보안·속도·구조(확장성·유지보수성)·실사용 장애 관점의 전체 감사를 반복하고, 확인된 FIX를 전부 수정한다. **실제로 확인한 상태만 기록한다.** 판단·근거·증거 경로를 함께 남긴다.
+
+## 정책 (사용자 결정, 2026-11-10)
+
+- **모델**: ~~리뷰 `anthropic/claude-opus-5-5`, 구현 `opencode-go/deepseek-v4.1-flash`~~ → **2026-11-10 사용자 결정으로 변경: 리뷰·구현 모두 `opencode-go/deepseek-v4.1-flash`**. 검증 계약의 '리뷰 run은 모두 anthropic/claude-opus-5-5' 항목은 '리뷰 run은 모두 opencode-go/deepseek-v4.1-flash'로 대체한다. 지정 모델을 쓸 수 없으면 대체하지 않고 goal을 일시정지한다.
+- **모델 변경 사유(사실)**: 2026-11-10 14:19 실행한 opus 리뷰어 12명이 전원 `Background runner exited within 3s`로 실패했고, 원인은 `.pi/teams/state/runs/<run>/background.log`에 `[pi-crew] background loader=jiti` 한 줄만 남기는 백그라운드 러너 조기 종료다. 완료된 리뷰가 0건이므로 채택할 opus 결과가 없다.
+- **라운드 구성**(2026-11-10 사용자 결정): 관점별 1명씩 3명(①보안 ②속도 ③구조·확장성·유지보수성) + 3명의 보고를 받은 뒤 전체를 검토하는 종합 리뷰어 1명 = **라운드당 4명**. 각자 같은 전체 범위를 독립 검토하고, 종합 리뷰어는 세 관점의 중복·누락·교차 상충과 실사용 장애·테스트 적정성을 추가로 점검한다. (이전 '4관점×3명=12명' 구성을 대체한다.)
+- **판정 집계**: 리뷰어의 모든 지적은 부모가 코드·테스트로 확인한다. 확인된 지적은 FIX / DECIDE / 범위 밖으로 분류하고, 확인되지 않는 오탐은 근거와 함께 '기각'한다. **라운드 CLEAN = 4명 기준으로 확인된 실질 이슈 0건**이다. DECIDE 등재·범위 밖·기각·동작에 영향 없는 스타일/문구 지적은 제외하고, 버그·보안·성능·구조 결함·테스트 공백은 [권장]이라도 이슈로 센다.
+- **종료**: 라운드 CLEAN이 2회 연속 나오고(그 사이 코드 변경 없음) FIX가 전부 수정되면 끝낸다. 라운드 상한은 없다.
+- **수정 묶음 게이트**: 검증 게이트 → opus 1명 통합 diff 리뷰를 CLEAN까지 반복한다(같은 이슈가 3회 미해결이거나 상호 모순이면 그 묶음을 되돌리고 DECIDE). 이어서 doc-sync를 하고 경로를 지정해 로컬 main에 커밋한다(push·태그 없음, `.pi/teams/**`·하네스 파일 제외).
+- **파괴 변경**: 보안 수정에 한해 허용한다(0.25.0·migration·CHANGELOG·README·SKILL). 그 외 목적은 DECIDE.
+- **질문**: 작업 중에는 사용자에게 묻지 않는다. DECIDE는 반복이 끝난 뒤 한꺼번에 묻는다.
+
+## 0. 시작 상태
+
+- discard 수행(사용자 승인, 백업 없음·복구 불가). Sandbox를 연 Unity 프로세스가 없음을 확인했다(실행 중인 Unity는 다른 프로젝트 `C:\Projects\ck-darkness`). 이어서 `git clean -fd`로 미추적 64개 경로를 제거했고(빈 디렉터리 `.agents/`·`Package/.crew/`·`Sandbox/Assets/Packages/` 포함, 무시 파일 보존), `git reset --hard HEAD`를 실행했다.
+- `git rev-parse HEAD` → `2c0c077f3e2265a1d6ebbbdede5efe83c586de75`
+- `git status --short` →
+
+  ```text
+  ?? .pi/teams/README.md
+  ?? .pi/teams/graphs/
+  ```
+
+### 기준 검증 (HEAD 2c0c077)
+
+| 게이트 | 결과 | 증거 |
+| --- | --- | --- |
+| 생성기 빌드 (`dotnet build CodeGenerator/UniNet.CodeGenerator.csproj -c Release`) | BUILD_EXIT=0 (경고 NU5128만 발생) | `Builds/gen-tests-baseline.log` |
+| 헤드리스 회귀 — source-built | 55/55, SOURCE_EXIT=0 | `Builds/gen-tests-baseline.log` |
+| 헤드리스 회귀 — 동봉 analyzer | 55/55, PACKAGED_EXIT=0 | `Builds/gen-tests-baseline.log` |
+| Unity EditMode 전수 | EXIT=0, total 350 / passed 349 / failed 0 / skipped 1(기존 `[Ignore]` `GeneratorTypeSupportTests.중첩_NetworkBehaviour의_Replicated_필드는_델타로_동기화된다`) | `Builds/tests-editmode-baseline.xml` |
+| Unity PlayMode 전수 | EXIT=0, total 50 / passed 50 / failed 0 | `Builds/tests-playmode-baseline.xml` |
+| 2proc 실RUDP 왕복 (`Builds/run2proc.sh`) | CLIENT_EXIT=0 · SERVER_EXIT=0, `SERVER-DONE score=89`, 제한시간 내 종료(97s) | `Builds/2proc-baseline-{server,client,runner}.log`, `Builds/gates-baseline.status` |
+
+기준선 판정: HEAD 2c0c077에서 **기존 실패 0건**이다. 이전 루프에서 관측된 PlayMode 포트 34997 충돌과 2proc 종료 교착은 이 HEAD에서 재현되지 않았다(포트 예약 대역·러너 종료 처리는 discard된 미커밋 작업에 있던 수정이며, 여기서는 문제가 관측되지 않았으므로 FIX를 만들지 않는다. 재현되면 FIX로 승격한다).
+
+## 1. 라운드 기록
+
+### 라운드 1 (2026-11-10)
+
+| 관점 | 리뷰어 | 실제 모델 | 판정 | 원문 |
+| --- | --- | --- | --- | --- |
+| 보안 | 1명 | opencode-go/deepseek-v4.1-flash (foreground) | ISSUES (반드시 1 / 권장 6) | `Builds/audit-r1/security.md` |
+| 속도 | 1명 | opencode-go/deepseek-v4.1-flash (foreground) | ISSUES (반드시 2 / 권장 7) | `Builds/audit-r1/performance.md` |
+| 구조 | 1명 | opencode-go/deepseek-v4.1-flash (foreground) | ISSUES (권장 7) | `Builds/audit-r1/structure.md` |
+| 종합(4번째) | 1명 | opencode-go/deepseek-v4.1-flash (foreground) | ISSUES (새 이슈 5, 상충 3) | 이 문서 §1.4 |
+
+라운드 1 결과: 확인된 실질 이슈 있음 → CLEAN 아님.
+
+#### 1.1 확인된 FIX
+
+| ID | 지적 | 확인 근거 | 묶음 |
+| --- | --- | --- | --- |
+| R1-F01 | 사전 인증 wire 7/8/12 파싱 예외가 패킷당 `Debug.LogException` | `CodeGenerator/Emitter.cs:513,557,582` catch 블록 전부 `LogException`; wire 10은 quiet drop(`:524-532`) | S |
+| R1-F02 | wire 8/12에 파싱 전 크기 상한·잔여 바이트 검사 없음 | wire 7만 `MaxVersionDeclarationPayloadBytes` 검사(`Emitter.cs:567`, `NetworkServer.cs:116=4096`) | S |
+| R1-F03 | 사전 인증 패킷이 메인 큐 슬롯을 무제한 소비 → 큐 포화 시 신규 입장 거부 | `Emitter.cs` wire 12 경로가 `QueueOnMain` 후 메인 스레드에서 승인 검사(`NetworkServer.cs:1144`), `UniNetEnvironment.DefaultMainQueueCapacity=65536` | S |
+| R1-F04 | 사전 인증 wire 8/12가 `SnapshotConnections()`(O(C) ToArray + `_gate` 락)를 패킷마다 유발 | `NetworkServer.cs:778` `lock(_gate) _connections.ToArray()`, 호출부 `:956-962`(RTT)·`:1124-1133`(씬 세대)·`:797`(버전 선언) | S |
+| R1-F05 | 큐 포화 드롭마다 `LogFault` → 원격 유발 무제한 로그 | `UniNetEnvironment.cs:139-140` | S |
+| R1-F06 | `_rejectionLoggedConns`가 detach에서 정리되지 않는 프로세스 전역 static(무한 증가) | `NetworkServer.cs:530` static, `:545` `Add`만, `:558` 테스트 리셋만. 다른 집합(`_rpcWindows` `:760`, `_visible` `:727`)은 detach 정리 확인 | S |
+| R1-F07 | 거부 로그와 레이트리밋 드롭 로그가 같은 스로틀 집합·키를 공유(관측성 손실) | `ReportServerRpcRejection` 호출부 `Emitter.cs:348`·`:1280`이 동일 static 집합 사용 | S |
+| R1-F08 | 로그 스로틀이 벽시계(`DateTime.UtcNow`) 사용 → 비단조 시계에서 창 점프 | `NetworkServer.cs:546`; 같은 파일 레이트리밋은 `Stopwatch`(`:969`) | S |
+| R1-F09 | `MessageBufferWriter.Create()` 대여 후 Dispose 없음(22곳) | `Emitter.cs` `Dispose`/`using var` 0건, 런타임 7곳 미반납(`NetworkServer.cs:2195`, `NetworkClient.cs:223`, `MoveSimulation.cs:133,261,348`, `UniNetManager.cs:131,611`) | P |
+| R1-F10 | `IsRelevant`가 (객체×연결)마다 스폰 트랜스폼 재조회 | `NetworkServer.cs:2325`; 같은 파일 `BroadcastSpawn:505`·`RefreshGrid:2270`이 루프 밖 1회임을 스스로 증명 | P |
+| R1-F11 | `BroadcastSpawn`/`SendSpawnState`가 수신자마다 동일 페이로드 재직렬화(배열+byte[] 재할당) | `NetworkServer.cs:500-517` 루프가 `SendSpawnState(...)`를 C회 호출, `:2548-2559`가 호출마다 배열 2개+서브 byte[] 생성 | P |
+| R1-F12 | 틱마다 `SnapshotConnections()` ToArray + `DeferredDelta`/byte[] 신규 + 캐프처 정렬 람다 | `NetworkServer.cs:1682`(틱 스냅샷), `:1735,1778,1803`, `:1846` | P |
+| R1-F13 | 배치 수신이 배열 4개 + 엔트리별 `ReadBytes().ToArray()` 복사 | `Emitter.cs:894-901` | P |
+| R1-F14 | `FlushBatch`가 메시지마다 writer 대여+`ToArray()` 복사 | `NetworkServer.cs:2192-2207` | P |
+| R1-F15 | `ReassignOwnership`이 고아×후보 연결마다 개별 메시지 | `NetworkServer.cs:1570-1590` `foreach (conn in candidates) SendOwnerUpdate(...)` | P |
+| R1-F16 | 시스템 와이어 id 1~15가 생성기 리터럴로 분산, 런타임 상수 없음(조용한 불일치 위험) | `Emitter.cs:386`(1) `:413`(13) `:424`(14) `:495`(11) `:656`(10) + `MethodCallActions.Add(7..15)`; Core `const int` 검색에 와이어 id 0건 | T |
+| R1-F17 | `NetworkServer` God 클래스(약 2,600행, 이질 책임 9개 영역) | `NetworkServer.cs:16-2600` | T |
+| R1-F18 | 서버/클라 허브 방출 중복(`UniNetSend`·`__CountedSend`·`ToArray`·`OnSent` 블록) | `Emitter.cs:380~` vs `:652,662` | T |
+| R1-F19 | `Document/architecture.md`의 Core 타입 목록이 실제와 불일치 + "미정 사항"이 확정된 3 asmdef와 상충 | `Document/architecture.md`「구성 요소」·「미정 사항」 | T |
+| R1-F20 | `UniNet.Unity.asmdef`가 MP/DRPC를 선언하지 않는데 공개 계약이 MP 타입을 요구(원칙과 코드 불일치) | asmdef `references:["UniNet.Core"]`, `overrideReferences:false`, `precompiledReferences:[]`; 그러나 `UniNetManager.cs:131,611`·`UniNetSpawn.cs:95,132`·`NetworkTransform.cs:635`가 MP 직접 사용 | T |
+| R1-F21 | 저장소 루트 `.gendump-fixture.cs`가 HEAD 생성기 산출물이 아님(무시 파일이나 감사 grep 근거로 오인) | `git ls-files` 미추적(무시), 내용에 존재하지 않는 `UniNetWireIds`·`using var` 포함 | T |
+| R1-F22 | 보안 기본값 미설정: `MaxConnections` 기본 0(무제한), `ServerRpcRateLimitPerSecond` 기본 0, 옵션 없는 `ServerAsync`가 `ListenAsync(port, null)`로 상한 미전달, 미설정 경고 없음 | `UniNetEndpointOptions.cs:57`, `NetworkServer.cs:179`, `UniNetManager.cs:66-70` | D |
+| R1-F23 | 게임 ServerRpc 파싱 실패가 패킷당 `LogException`(레이트리밋 기본 0으로 묶이지 않음) | `Emitter.cs:1066` + `NetworkServer.cs:974` `limit <= 0 → true` | D |
+
+#### 1.2 DECIDE (반복 종료 후 질문)
+
+| ID | 결정할 것 | 양측 |
+| --- | --- | --- |
+| R1-D01 | `ServerRpcRateLimitPerSecond` 기본값을 유한값으로 바꿀지(현재 0=무제한이 `RpcRateLimitTests.cs:27`의 계약) | 유한 기본값(DoS 방어, 기존 테스트·소비자 동작 변화·0.25.0) ↔ 0 유지(호환, 원격 로그/CPU 무제한 잔존) |
+| R1-D02 | `NetworkServer` God 클래스 분해를 지금 할지(내부 협력자 추출, 공개 API 유지) | 분해(유지보수성, 큰 변경·회귀 위험) ↔ 유지(작은 diff, 부채 누적) |
+| R1-D03 | MP/DRPC 노출 원칙 확정 | 래퍼 타입 도입(원칙 유지, 소비자 API 파괴) ↔ ADR로 명시적 예외 확정 + asmdef `precompiledReferences` 고정(문서 정합) |
+| R1-D04 | 한 프로세스에 서버 인스턴스 2개 이상 지원 여부(정적 스로틀·세대 카운터가 공유됨) | 인스턴스별 상태로 이전(다중 서버 지원) ↔ 프로세스당 1서버 계약을 문서로 확정 |
+| R1-D05 | `RefreshGrid` 틱 전면 재구축을 증분으로 바꿀지 | 증분(성능, 가시성 의미 회귀 위험) ↔ 유지(단순, O(C×가시객체) 비용) |
+| R1-D06 | 네트워크 장애 시뮬레이션(지연·손실·재정렬·단절) 주입 seam | 동봉 DLL 수정 없이 UniNet 계층 seam 도입 ↔ 현실적으로 불가(상류 의존) |
+
+#### 1.3 범위 밖 (기록만)
+
+- 부하·동시접속·soak 하네스 신설 · 상류 저장소(DRPC/Communication/MessageProtocol) 소스 수정 · push·태그·릴리스
+
+#### 1.4 종합 리뷰어 추가 보고 (B1~B5)
+
+- [반드시] `NetworkServer.cs:778` 사전 인증 패킷의 O(C) 스캔·할당·`_gate` 경합 → **R1-F04로 통합**
+- [반드시] `UniNetEnvironment.cs:31` 미승인 패킷의 메인 큐 슬롯 무제한 소비 → **R1-F03으로 통합**
+- [권장] `NetworkServer.cs:546` 비단조 시계 → **R1-F08**
+- [권장] 테스트 공백(writer 반납·wire 8/12 악성 페이로드·사전 인증 플러드 카운터) → 수정 묶음의 필수 테스트로 편성
+- [권장] `NetworkServer.cs:956-962` RTT 갱신이 `SnapshotConnections()` 할당에 의존 → **R1-F04로 통합**
+
+#### 1.5 기각 (코드로 반박)
+
+| 지적 | 기각 근거 |
+| --- | --- |
+| `RefreshGrid`가 매 틱 신규 딕셔너리를 할당한다 | `PopBucket`/`_bucketFree` 버킷 풀이 이미 존재 — 산식 재계산(O(C×가시객체))만 성립하며 신규 할당 주장은 반박 |
+| `MessageBufferWriter` 근거로 `.gendump-fixture.cs:178`의 "풀 계약" 주석을 인용 | 그 덤프는 HEAD 생성기 산출물이 아니다(R1-F21). '미반납' 결론은 코드로 성립하나 풀 규모 주장은 동봉 DLL 미확인 |
+| "정책·핸들러 없는 오브젝트까지 해시 연산" 전제 | 그러한 엔트리가 틱 가시성 루프에 실제 진입하는지 미확인 → 수정 대상에서 제외하고 필요 시 재검토 | --- |
+
+## 2. FIX
+
+- [ ] **F-D02** — (사전 승인 D02) `NetworkServer.AllClientsSceneLoaded`를 다른 수명주기 이벤트와 같은 구독자별 예외 격리·로그 계약으로 통일한다. 첫 구독자가 throw해도 뒤 구독자를 실행하고, `CheckSceneGate`가 finally에서 실행될 때 기존 `RunPostSceneReady`/`ClientConnected` 예외를 가리지 않게 한다. 호출자에게 전파되는 예외 의미의 변화는 feature·README·SKILL에 문서화한다.
+- [ ] **F-D03** — (사전 승인 D03) `UniNetEnvironment.PumpMain`의 전량 드레인 계약을 호출당 유한 작업 예산·재진입 방어·FIFO 잔여 작업의 다음 프레임 이월로 바꾼다. disconnect·소유권 정리 같은 필수 수명주기 작업은 유실하지 않는다. 전량 완료 의미의 변화, 처리량/지연 절충, capacity와 프레임 복귀의 차이를 README·SKILL·feature·migration에 명시한다.
+
+## 3. 기각 (확인되지 않는 오탐, 근거 포함)
+
+(없음)
+
+## 4. DECIDE (반복 종료 후 일괄 질문)
+
+(없음)
+
+## 5. 범위 밖 (기록만)
+
+- 부하·동시접속·soak 하네스 신설
+- 상류 저장소(DS_RPC/DS_Communication/MessageProtocol) 수정
+- push·태그·릴리스

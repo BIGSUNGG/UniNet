@@ -3,6 +3,23 @@
 의미 있는 모든 변경(기능 추가/수정/제거, 규약, 구조, 하네스)을 기록한다.
 형식: 날짜 그룹 아래 `### Added / Changed / Removed / Fixed`. 최신 날짜가 위로 오게 관리한다.
 
+## [2026-11-10]
+
+### Added
+
+- **사전 인증 시스템 와이어 자원 상한 — 감사 1라운드 R1-F01~F04 (ADR-0058)**: 시스템 와이어(7/8/10/12/15)는 CON-001 승인 게이트를 설계상 우회하므로 바깥 자원을 무제한 소비할 수 있던 결함을 네 축에서 봉쇄했다. ① **와이어별 rate cap** — `SystemWireRateLimitPerSecond`(기본 32/s, 0=무제한) 연결당 고정 창, 초과분 조용 드롭 + `SystemWireDrops`/`GetSystemWireDrops(connId)` 집계. ② **파싱 전 형식 상한·잔여 바이트 검사** — `MaxRttReportPayloadBytes`(64)·`MaxSceneLoadedPayloadBytes`(512) 신설, wire 8/12에 기존 wire 7(4096)과 비식한 사전 검사가 없었고 wire 8·12는 소비 후 잔여 바이트 검사도 없었다(게임 RPC의 FR-03 검사와 비식). ③ **사전 인증 로그 경로 제거** — wire 7/8/12의 `catch`가 패킷당 `Debug.LogException`(스택트레이스)을 찍어 미인증 피어가 콘솔을 무제한 유발할 수 있던 경로를 조용 드롭 + `MalformedSystemWireDrops` 카운터로 전환(wire 10의 기존 quiet-drop 선례와 통일). ④ **미승인 씬 보고 선차단** — wire 12가 승인 여부를 메인 스레드에서 사후 검사하지 않고 디스패치 스레드에서 먼저 드롭하고(`UnapprovedSystemWireDrops`), 메인 큐 슬롯을 무제한 소비해 신규 입장을 봉쇄할 수 있던 경로를 줄였다.
+- **connId O(1) 인덱스(R1-F04)** — `_connById` 신설로 `OnClientRttReported`·`CaptureSceneLoadGeneration`·`OnClientVersionDeclared`·`FindConnection`이 패킷당 `SnapshotConnections()`(=`lock(_gate)` + `_connections.ToArray()`) 또는 `_gate` 선형 탐색을 하지 않는다. 사전 인증 패킷 한 건의 비용이 O(연결수) 할당·락 경합에서 O(1) 조회로 바뀌었다(반환 계약 동일: 미지·해제 connId는 기존과 같은 null/-1).
+- **테스트** — EditMode `PreAuthWireHardeningTests` 6종(rate cap·창 롤오버·RTT 인덱스·큐 드롭 로그 스로틀·거부 로그 집합 상한·조용 드롭 카운터 독립 집계), PlayMode `PortAllocatorTests` 2종(예약 대역 회피·중복 없음), 생성기 헤드리스 방출 단언 4종(게이트 방출·조용 드롭·wire 12 선차단·분기 순서/카운터 도달성) — check 55에서 59로 증가.
+
+### Changed
+
+- **패키지 0.25.0 · 생성기 0.3.1** — 공개 API 추가이므로 마이너 범위 상향. 와이어 포맷 변경은 없다(기존 클라이언트 업데이트 불필요).
+- **로그 스로틀 경화(R1-F05~F08)** — ① 메인 큐 포화 드롭의 `LogFault`를 드롭마다에서 첫 드롭 + 5초 1회로 제한(`ShouldLogMainQueueDrop` internal 시임, `DroppedMainActions` 카운터는 전량 유지) — 원격 플러드가 큐를 포화시키면 프레임당 수만 줄 로그가 나가던 경로를 막았다. ② 거부 로그 스로틀을 용도별로 분리(`ReportServerRpcRejection` = 소유권/게이트, 신설 `ReportRateLimitDrop` = 레이트리밋)해 발신자당 첫 이벤트 하나가 다른 종류의 공격 신호를 가리지 않게 했다. ③ 발신자 집합에 상한(8192)을 두어 프로세스 수명 동안 무한 성장하던 정적 집합을 상한 도달 시 초기화한다. ④ 스로틀 시계를 `DateTime.UtcNow`(비단조)에서 `Stopwatch` 단조 시계로 통일했다(레이트리밋과 같은 기준). API는 추가만 했고 `ResetRejectionLogThrottleForTests` 시그니처는 유지했다.
+
+### Fixed
+
+- **PlayMode 포트 할당 충돌(사전 존재 결함, R1-F24)** — `TestPortAllocator`가 전송계 고정 멀티캐스트 포트(225.0.0.222:34997) 대역을 할당 공간에 포함하고 테스트들이 port+1/port+2 오프셋으로 바인드해, 해당 슬롯을 받은 테스트가 `SocketException (address already in use)`로 리스닝에 실패했다. 그 결과 무관한 실세션 테스트가 `Welcome 수신` 타임아웃으로 실패했다(관측: 수정 전 3회 연속 각 1건 실패 — `ResumeResultPlayTests`·`NetworkStatsPlayTests`; 로그에 `Bind exception`). 예약 대역(34992/35000/35008)을 인덱스 공간에서 제거하는 전단사 매핑으로 수정하고 회귀 2종을 고정했다. 수정 후 PlayMode 52/52가 2회 연속 통과했다.
+
 ## [2026-11-02]
 
 ### Added

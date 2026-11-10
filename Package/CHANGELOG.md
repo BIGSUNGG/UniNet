@@ -1,3 +1,21 @@
+## 0.25.0
+
+**Pre-auth system-wire hardening (generator 0.3.1; wire formats unchanged — no client update required).**
+
+### Added
+
+- **Per-connection cap for the handshake wires** — `NetworkServer.SystemWireRateLimitPerSecond` (default 32/s, `0` = unlimited). Wires 7 (version), 8 (RTT), 10 (resume), 12 (scene report) and 15 (leave) must bypass the connection-approval gate to survive it, so they previously had no per-connection bound at all. Excess messages are dropped quietly and counted in `SystemWireDrops` / `GetSystemWireDrops(connId)`.
+- **Payload bounds checked before parsing** — `MaxRttReportPayloadBytes` (64) and `MaxSceneLoadedPayloadBytes` (512), alongside the existing `MaxVersionDeclarationPayloadBytes` (4096), plus a trailing-byte check so a well-formed prefix with garbage tail is refused instead of decoded loosely.
+- **Quiet-drop counters** — `MalformedSystemWireDrops` and `UnapprovedSystemWireDrops`. Malformed/oversized handshake payloads and scene reports from unapproved senders are refused without a per-message log; the counters are the observable.
+- **`UnapprovedSystemWireDrops` gate on wire 12** — a scene report from an unapproved connection is dropped on the dispatch thread instead of consuming a main-queue slot.
+
+### Changed
+
+- **No per-packet stack traces on the handshake path** — a malformed wire 7/8/12 payload used to write `Debug.LogException` (a full stack trace) per packet, letting an unauthenticated peer flood the console with no approval and no rate limit. The handlers now drop quietly and count. Two deliberate logs remain: a protocol-version mismatch (a real contract violation, one per declaration) and a kicked sender re-declaring.
+- **Main-queue overflow logging is throttled** — first drop plus one per 5 seconds (`DroppedMainActions` stays exact), so a flood that saturates the queue can no longer emit tens of thousands of lines per frame.
+- **Rejection-log throttles are split per purpose and bounded** — ownership/gate rejections and rate-limit drops keep separate sender sets (one kind of attack can no longer silence the other), each set is capped at 8192 senders, and the window uses a monotonic clock instead of `DateTime.UtcNow`.
+- **connId lookups are O(1)** — `OnClientRttReported`, `CaptureSceneLoadGeneration`, `OnClientVersionDeclared` and `FindConnection` use a connection index instead of allocating a registry snapshot (registry lock + array copy) per packet.
+
 ## 0.24.0
 
 **Sender context + additive scenes (generator 0.3.0; wire 11 format changed — update both ends together, the version handshake rejects mixed versions).**

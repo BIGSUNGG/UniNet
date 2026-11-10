@@ -27,6 +27,12 @@ namespace UniNet.Core.Hosting
         private static long _reservedCleanupEnqueued;
         private static long _reservedCleanupDrained;
 
+        // FR-06 — the overflow fault is logged on the FIRST drop and then at most once per 5 seconds (monotonic clock).
+        // A dropped queue is a mass event, so one LogFault per rejected action would turn the overflow into a
+        // console-flooding amplifier on the thread that is already starving. _droppedMainActions still counts every drop.
+        private static long _lastQueueDropLogTicks;
+        private const double QueueDropLogWindowSeconds = 5.0;
+
         /// <summary>FR-06 — default cap on queued main-thread actions (see <see cref="MainQueueCapacity"/>).</summary>
         public const int DefaultMainQueueCapacity = 65536;
 
@@ -56,6 +62,34 @@ namespace UniNet.Core.Hosting
         /// </summary>
         public static long DroppedReplicateEntries => Interlocked.Read(ref _droppedReplicateEntries);
 
+        /// <summary>
+        /// FR-06 — whether a main-queue overflow should be fault-logged right now: true for the first overflow, then at
+        /// most once per 5-second window (monotonic Stopwatch clock, Interlocked CAS — network threads call this). Split
+        /// out of the logging call so the throttle is observable without asserting on log output.
+        /// </summary>
+        internal static bool ShouldLogMainQueueDrop()
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long window = (long)(System.Diagnostics.Stopwatch.Frequency * QueueDropLogWindowSeconds);
+            while (true)
+            {
+                long last = Interlocked.Read(ref _lastQueueDropLogTicks);
+                if (last != 0 && now - last < window) return false;
+                if (Interlocked.CompareExchange(ref _lastQueueDropLogTicks, now, last) == last) return true;
+            }
+        }
+
+        /// <summary>Test hook — rewinds the main-queue drop-log window so the 5-second rollover can be exercised without a sleep (internal test-only style, same as the NetworkServer throttle seams).</summary>
+        internal static void AgeMainQueueDropLogThrottleForTests(double seconds)
+        {
+            long delta = (long)(System.Diagnostics.Stopwatch.Frequency * seconds);
+            while (true)
+            {
+                long last = Interlocked.Read(ref _lastQueueDropLogTicks);
+                if (last == 0) return;   // never logged — nothing to rewind
+                if (Interlocked.CompareExchange(ref _lastQueueDropLogTicks, last - delta, last) == last) return;
+            }
+        }
 
         /// <summary>This process's server runtime (set when the server/host starts).</summary>
         public static NetworkServer Server { get; private set; }
@@ -136,8 +170,9 @@ namespace UniNet.Core.Hosting
             {
                 Interlocked.Decrement(ref _mainQueueDepth);
                 Interlocked.Increment(ref _droppedMainActions);
-                LogFault(new InvalidOperationException(
-                    $"[UniNet] main-thread queue over capacity ({MainQueueCapacity}) — action rejected. PumpMain is not keeping up (blocked or starved main thread); UniNet keeps the queue finite instead of growing without bound."));
+                if (ShouldLogMainQueueDrop())   // FR-06 — throttled: first drop + one per 5 s (the counter above is exact)
+                    LogFault(new InvalidOperationException(
+                        $"[UniNet] main-thread queue over capacity ({MainQueueCapacity}) — action rejected. PumpMain is not keeping up (blocked or starved main thread); UniNet keeps the queue finite instead of growing without bound."));
                 return false;
             }
             MainQueue.Enqueue(action);

@@ -61,6 +61,20 @@ namespace UniNet.Core.Hosting
         private readonly System.Collections.Concurrent.ConcurrentDictionary<long, RpcRateWindow> _rpcWindows = new();
         private long _rateLimitedDrops;
 
+        // Pre-auth hardening — per-connection fixed-window cap for the SYSTEM wires (7/8/10/12/15). Those wires bypass the
+        // CON-001 approval gate by design (the handshake must survive it), so without their own cap an unauthenticated peer
+        // can drive unbounded parse/dispatch work. Exactly the ServerRpc gate's shape (same window type, monotonic clock).
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<long, RpcRateWindow> _systemWireWindows = new();
+        private long _systemWireDrops;
+        private long _malformedSystemWireDrops;
+        private long _unapprovedSystemWireDrops;
+
+        // Pre-auth hardening — O(1) connId → connection index for the dispatch hot paths (wire 8 RTT report, wire 12
+        // generation capture, wire 7 declaration). SnapshotConnections copies the whole registry under _gate, which a
+        // packet-rate attacker would force once per packet. Registered at attach (and removed at detach/rollback); a stale
+        // entry would be harmless anyway because every reader also checks Disconnected.
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<long, ServerConnection> _connById = new();
+
         // CON-001 — O(1) approval index for the game-ServerRpc dispatch hot path (no lock/copy per call, unlike
         // SnapshotConnections). Added on approval (inactive-checking attach, accepted declaration), removed on
         // detach — detached/unknown connIds report unapproved, matching the old snapshot-based lookup.
@@ -114,6 +128,21 @@ namespace UniNet.Core.Hosting
         /// int32-length-prefixed UTF8 and the reader validates the declared length against the buffer before allocating).
         /// </summary>
         public const int MaxVersionDeclarationPayloadBytes = 4096;
+
+        /// <summary>
+        /// Upper bound of a well-formed wire-8 (client RTT report) payload — two doubles (client clock + client RTT) = 16
+        /// bytes, with headroom. The generated server handler rejects anything larger BEFORE parsing (pre-auth path, quiet
+        /// drop — ADR-0041 precedent), so a flood of oversized frames can never reach the reader.
+        /// </summary>
+        public const int MaxRttReportPayloadBytes = 64;
+
+        /// <summary>
+        /// Upper bound of a well-formed wire-12 (scene loaded) payload — int32 UTF-8 length prefix plus the scene name. A
+        /// Unity scene path is far below this, so the bound is generous; the generated server handler rejects anything
+        /// larger BEFORE parsing (pre-auth path, quiet drop — ADR-0041 precedent) so a forged length prefix can never drive
+        /// allocation.
+        /// </summary>
+        public const int MaxSceneLoadedPayloadBytes = 512;
 
         /// <summary>
         /// CON-002 — game approval callback, injected from UniNetEndpointOptions.ConnectionApprover by UniNetManager.ServerAsync
@@ -177,6 +206,16 @@ namespace UniNet.Core.Hosting
         /// and counted. Set from game bootstrap; a generous normal-gameplay ceiling keeps floods (macros/cheats) out.
         /// </summary>
         public int ServerRpcRateLimitPerSecond { get; set; }
+
+        /// <summary>
+        /// Pre-auth system-wire rate limit in messages/second per connection (wires 7 version declaration, 8 RTT report,
+        /// 10 resume request, 12 scene loaded, 15 intentional leave) — 0 = unlimited (explicit escape hatch). Default 32 is
+        /// generous for the handshake/ping cadence and far below what a flood needs. Enforced in the generated system
+        /// handlers on entry, AFTER the traffic counters and BEFORE any parsing (the CON-001 approval gate cannot cover the
+        /// system wires — the handshake must survive it). Over-limit messages are dropped and counted in
+        /// <see cref="SystemWireDrops"/> / <see cref="GetSystemWireDrops"/>.
+        /// </summary>
+        public int SystemWireRateLimitPerSecond { get; set; } = 32;
 
         /// <summary>
         /// Grace period for session preservation (ADR-0034) in seconds — how long a disconnected connection's
@@ -527,40 +566,77 @@ namespace UniNet.Core.Hosting
             lock (_gate) return _objects.TryGetValue(netId, out var e) ? e.OwnerConnId : 0;
         }
 
-        private static readonly HashSet<long> _rejectionLoggedConns = new();
-        private static DateTime _lastRejectionLogUtc;
+        // Rejection-log throttling (ADR-0016) — process-wide, deliberately static (the generated dispatch is static). Two
+        // SEPARATE sender sets so ownership/gate rejections and rate-limit drops throttle independently (a shared set let a
+        // flood of one kind silence the log of the other). Both are bounded: connIds are monotonically increasing per
+        // server, so an unbounded set would grow for the life of the process.
+        private static readonly HashSet<long> _ownershipRejectionLoggedConns = new();
+        private static readonly HashSet<long> _rateLimitLoggedConns = new();
+        private static long _lastRejectionLogTicks;   // monotonic Stopwatch ticks — wall-clock jumps must not re-arm or suppress the window
+        private static long _lastRateLimitLogTicks;
         private static readonly object _rejectionGate = new();   // lock for the static throttle state only — separate from the instance _gate
 
+        /// <summary>Bound on each logged-sender set (see <see cref="ReportServerRpcRejection"/>). Reaching it clears the set — memory stays bounded, logging degrades to "first per sender again".</summary>
+        private const int RejectionLogSenderCap = 8192;
+
         /// <summary>
-        /// Should a ServerRpc rejection be logged (ADR-0016 log throttling — defends against log-flooding DoS).
-        /// First rejection per sender, plus at most one global log per 5 seconds. Core keeps its no-logging
+        /// Should a ServerRpc OWNERSHIP/gate rejection be logged (ADR-0016 log throttling — defends against log-flooding
+        /// DoS). First rejection per sender, plus at most one global log per 5 seconds. Core keeps its no-logging
         /// contract — this only decides.
         /// A sender first rejected inside an open 5-second window is recorded but not logged (and not retried —
         /// churn cap takes priority).
         /// </summary>
         public static bool ReportServerRpcRejection(long senderConnId)
+            => ShouldLog(_ownershipRejectionLoggedConns, ref _lastRejectionLogTicks, senderConnId);
+
+        /// <summary>
+        /// Should a RATE-LIMIT drop be logged (ADR-0032/ADR-0041 flood defence) — same throttle shape as
+        /// <see cref="ReportServerRpcRejection"/> (first drop per sender, then at most one global log per 5 seconds) but on a
+        /// SEPARATE sender set, so rate-limit noise never silences an ownership-rejection log and vice versa.
+        /// Core keeps its no-logging contract — this only decides.
+        /// </summary>
+        public static bool ReportRateLimitDrop(long senderConnId)
+            => ShouldLog(_rateLimitLoggedConns, ref _lastRateLimitLogTicks, senderConnId);
+
+        private static bool ShouldLog(HashSet<long> logged, ref long lastLogTicks, long senderConnId)
         {
             lock (_rejectionGate)
             {
-                if (!_rejectionLoggedConns.Add(senderConnId)) return false;   // already logged this sender
-                var now = DateTime.UtcNow;
-                if (_lastRejectionLogUtc != default && (now - _lastRejectionLogUtc).TotalMilliseconds < 5000) return false;
-                _lastRejectionLogUtc = now;
+                if (logged.Count >= RejectionLogSenderCap) logged.Clear();   // bounded memory — reaching the cap restarts per-sender logging
+                if (!logged.Add(senderConnId)) return false;   // already logged this sender
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                long window = (long)(System.Diagnostics.Stopwatch.Frequency * 5.0);   // 5-second log window
+                if (lastLogTicks != 0 && now - lastLogTicks < window) return false;
+                lastLogTicks = now;
                 return true;
             }
         }
 
+        /// <summary>Test hook — rewinds both rejection-log windows so the 5-second rollover can be exercised without a sleep (internal test-only style, same as the reset hook).</summary>
+        internal static void AgeRejectionLogThrottleForTests(double seconds)
+        {
+            long delta = (long)(System.Diagnostics.Stopwatch.Frequency * seconds);
+            lock (_rejectionGate)
+            {
+                if (_lastRejectionLogTicks != 0) _lastRejectionLogTicks -= delta;
+                if (_lastRateLimitLogTicks != 0) _lastRateLimitLogTicks -= delta;
+            }
+        }
+
         /// <summary>
-        /// Resets the rejection-log throttle. Test hook — the editor can run the EditMode and PlayMode suites in one
-        /// domain (Enter Play Mode domain reload disabled), leaking static throttle state across suites and silently
-        /// suppressing the expected rejection log. Batch runs (separate processes) never need this.
+        /// Resets the rejection-log throttle (both sender sets and both windows). Test hook — the editor can run the
+        /// EditMode and PlayMode suites in one domain (Enter Play Mode domain reload disabled), leaking static throttle
+        /// state across suites and silently suppressing the expected rejection log. Batch runs (separate processes) never
+        /// need this.
         /// </summary>
         internal static void ResetRejectionLogThrottleForTests()
         {
             lock (_rejectionGate)
             {
-                _rejectionLoggedConns.Clear();
-                _lastRejectionLogUtc = default;
+                _ownershipRejectionLoggedConns.Clear();
+                _rateLimitLoggedConns.Clear();
+                _lastRejectionLogTicks = 0;
+                _lastRateLimitLogTicks = 0;
             }
         }
 
@@ -612,6 +688,7 @@ namespace UniNet.Core.Hosting
                 // callback, even when version checking itself is inactive: the declaration is the only moment the
                 // credential arrives, so waiting for it is what makes the gate reachable on every connection.
                 _connections.Add(conn);
+                _connById[conn.ConnId] = conn;   // pre-auth hardening — dispatch-thread O(1) lookup index (re-assignment is harmless)
                 var connId = conn.ConnId;
                 var sessionToken = conn.SessionToken;
                 bool admitted = UniNetEnvironment.TryQueueConnectionOnMain(() =>
@@ -625,6 +702,7 @@ namespace UniNet.Core.Hosting
                 // F12 — reject admission at capacity or while reserved cleanup is backlogged (even if normal work made room).
                 // Roll the registration back completely (no half-attached residue) while still under the gate.
                 _connections.RemoveAt(_connections.Count - 1);
+                _connById.TryRemove(conn.ConnId, out _);
                 _approvedConns.TryRemove(conn.ConnId, out _);
                 channel.UniNetConnId = 0;
             }
@@ -718,6 +796,7 @@ namespace UniNet.Core.Hosting
                         var conn = _connections[i];
                         conn.Disconnected = true;
                         _approvedConns.TryRemove(conn.ConnId, out _);   // CON-001 — the approval index dies with the connection (unknown → unapproved)
+                        _connById.TryRemove(conn.ConnId, out _);   // pre-auth hardening — the dispatch index dies with the connection HERE (same visibility as the _connections removal below; the cleanup lambda runs a queue hop later)
                         _connections.RemoveAt(i);
                         bool wasApproved = conn.VersionApproved;   // CON-001 — a never-approved connection never surfaced to the game (no event, no grace session); it owns nothing
                         Action cleanup = () =>
@@ -758,6 +837,7 @@ namespace UniNet.Core.Hosting
                                     ReassignOwnership();
                                 _playerObjects.Remove(conn.ConnId);   // ADR-0031 — the mapping dies with the connection, AFTER the event (ClientDisconnected handlers can still read GetPlayerObject for custom cleanup — loot drops etc.)
                                 _rpcWindows.TryRemove(conn.ConnId, out _);   // ADR-0032 — rate state dies with the connection
+                                _systemWireWindows.TryRemove(conn.ConnId, out _);   // pre-auth hardening — system-wire rate state dies with the connection
                                 conn.PendingScenes.Clear();   // ADR-0035/0057 — the scene gate readiness dies with the connection (CheckSceneGate skips disconnected)
                                 CheckSceneGate();   // departure may complete the gate
                             }
@@ -798,29 +878,28 @@ namespace UniNet.Core.Hosting
             {
                 if (!string.IsNullOrEmpty(ExpectedProtocolVersion))
                 {
-                    foreach (var conn in SnapshotConnections())
-                        if (conn.ConnId == connId && !conn.Disconnected && !conn.VersionApproved && ConnectionApprover == null)
+                    var declared = FindConnection(connId);   // pre-auth hardening — O(1) index lookup (wire 7 runs per packet, no registry snapshot)
+                    if (declared != null && !declared.Disconnected && !declared.VersionApproved && ConnectionApprover == null)
+                    {
+                        var conn = declared;
+                        conn.VersionApproved = true;
+                        _approvedConns[conn.ConnId] = 1;   // hot-path index — kept in sync with the approval flag
+                        if (!UniNetEnvironment.TryQueueOnMain(() => RunPostApproval(conn)))
                         {
-                            conn.VersionApproved = true;
-                            _approvedConns[conn.ConnId] = 1;   // hot-path index — kept in sync with the approval flag
-                            if (!UniNetEnvironment.TryQueueOnMain(() => RunPostApproval(conn)))
-                            {
-                                // F12 — the release work was rejected by a saturated main queue. Revert the approval so the
-                                // connection does not stay stuck approved-but-held forever: the declare-timeout sweep now
-                                // owns it (kick), and a re-declaration can retry the release (ApprovalRequested is still false).
-                                conn.VersionApproved = false;
-                                _approvedConns.TryRemove(conn.ConnId, out _);
-                                UniNetEnvironment.LogFault(new InvalidOperationException(
-                                    $"[UniNet] post-approval release for connection {conn.ConnId} was rejected by a saturated main queue — reverting to unapproved; the declare-timeout sweep will kick it."));
-                            }   // dispatch thread — held work runs in order on the main queue
-                        }
+                            // F12 — the release work was rejected by a saturated main queue. Revert the approval so the
+                            // connection does not stay stuck approved-but-held forever: the declare-timeout sweep now
+                            // owns it (kick), and a re-declaration can retry the release (ApprovalRequested is still false).
+                            conn.VersionApproved = false;
+                            _approvedConns.TryRemove(conn.ConnId, out _);
+                            UniNetEnvironment.LogFault(new InvalidOperationException(
+                                $"[UniNet] post-approval release for connection {conn.ConnId} was rejected by a saturated main queue — reverting to unapproved; the declare-timeout sweep will kick it."));
+                        }   // dispatch thread — held work runs in order on the main queue
+                    }
                 }
                 var approver = ConnectionApprover;
                 if (approver != null)
                 {
-                    ServerConnection target = null;
-                    foreach (var conn in SnapshotConnections())
-                        if (conn.ConnId == connId && !conn.Disconnected) { target = conn; break; }
+                    ServerConnection target = FindConnection(connId);   // pre-auth hardening — O(1) index lookup
                     // A detached connection has nothing to approve (the callback would no-op); ApprovalRequested makes a
                     // redeclaration while the callback is queued/pending — or after it already approved — an idempotent no-op,
                     // so the game sees exactly one request per connection (the verdict must not be solicited twice).
@@ -897,6 +976,24 @@ namespace UniNet.Core.Hosting
         /// <summary>Total game ServerRpc calls dropped because the sender never declared an accepted protocol version (CON-001; all connections, since server start).</summary>
         public long UnapprovedServerRpcDrops => System.Threading.Interlocked.Read(ref _unapprovedRpcDrops);
 
+        /// <summary>Records one SYSTEM wire message dropped for being malformed (unparsable, oversized, or with unconsumed
+        /// trailing bytes) — called by the generated system handlers. Pre-auth hardening: those paths must stay quiet (a
+        /// per-message log would hand an unauthenticated attacker a console-flooding lever), so <see cref="MalformedSystemWireDrops"/> is
+        /// the ONLY observable for the drop.</summary>
+        public void ReportMalformedSystemWire() => System.Threading.Interlocked.Increment(ref _malformedSystemWireDrops);
+
+        /// <summary>Total system-wire messages dropped as malformed/oversized (pre-auth hardening; all connections, since server start) — the only observable for those quiet drops.</summary>
+        public long MalformedSystemWireDrops => System.Threading.Interlocked.Read(ref _malformedSystemWireDrops);
+
+        /// <summary>Records one SYSTEM wire message dropped because the sender was never approved — called by the generated
+        /// wire-12 (scene loaded) handler before queueing. A scene report from an unapproved connection can do no useful work
+        /// (it owns nothing, receives no data) and would only feed the main queue, so the drop is quiet and
+        /// <see cref="UnapprovedSystemWireDrops"/> is the ONLY observable.</summary>
+        public void ReportUnapprovedSystemWire() => System.Threading.Interlocked.Increment(ref _unapprovedSystemWireDrops);
+
+        /// <summary>Total system-wire messages dropped at the pre-auth approval gate (all connections, since server start) — the only observable for those quiet drops.</summary>
+        public long UnapprovedSystemWireDrops => System.Threading.Interlocked.Read(ref _unapprovedSystemWireDrops);
+
         // REC-002 — voluntary-leave notices (wire 15) applied to live connections. Quiet observability like
         // _unapprovedRpcDrops: a notice that loses the detach race is counted only by its absence here.
         private long _intentionalLeaves;
@@ -956,12 +1053,8 @@ namespace UniNet.Core.Hosting
         public void OnClientRttReported(long connId, double rttMs)
         {
             if (!(rttMs >= 0 && rttMs < 1e6)) return;   // trust-boundary clamp — drop NaN/negative/absurd client reports (observational data, keep it clean)
-            foreach (var conn in SnapshotConnections())
-                if (conn.ConnId == connId)
-                {
-                    conn.RttMs = rttMs;
-                    return;
-                }
+            if (_connById.TryGetValue(connId, out var conn) && !conn.Disconnected)   // pre-auth hardening — O(1) index lookup (wire 8 runs per probe, no registry snapshot/copy)
+                conn.RttMs = rttMs;
         }
 
         /// <summary>
@@ -1001,6 +1094,56 @@ namespace UniNet.Core.Hosting
         {
             if (!_rpcWindows.TryGetValue(connId, out var w)) return 0;
             lock (w) return w.Drops;   // consistent with the write side — no torn 64-bit read on 32-bit runtimes
+        }
+
+        /// <summary>
+        /// Rate-limit gate for one SYSTEM wire message (wires 7/8/10/12/15) — called by the generated system handlers on
+        /// entry, after the traffic counters and before any parsing. Fixed 1-second window per connection, same shape as
+        /// <see cref="AllowsServerRpc"/>; over-limit messages are refused and counted (<see cref="SystemWireDrops"/>).
+        /// The wires bypass the CON-001 approval gate by design (the handshake must survive it), so this per-connection cap
+        /// is what keeps an unauthenticated peer from driving unbounded parse/dispatch work.
+        /// <see cref="SystemWireRateLimitPerSecond"/> = 0 disables the gate entirely.
+        /// Runtime enforcement point — not intended for direct game calls.
+        /// </summary>
+        public bool AllowsSystemWire(long connId)
+        {
+            int limit = SystemWireRateLimitPerSecond;
+            if (limit <= 0) return true;
+            double now = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;   // thread-safe clock — dispatch thread, Unity clocks are main-thread only
+            var w = _systemWireWindows.GetOrAdd(connId, static _ => new RpcRateWindow());
+            lock (w)
+            {
+                if (now - w.WindowStart >= 1.0)
+                {
+                    w.WindowStart = now;
+                    w.Count = 0;
+                }
+                if (w.Count >= limit)
+                {
+                    w.Drops++;
+                    System.Threading.Interlocked.Increment(ref _systemWireDrops);
+                    return false;
+                }
+                w.Count++;
+                return true;
+            }
+        }
+
+        /// <summary>Total system-wire messages dropped by the pre-auth rate limit (wires 7/8/10/12/15; all connections, since server start).</summary>
+        public long SystemWireDrops => System.Threading.Interlocked.Read(ref _systemWireDrops);
+
+        /// <summary>System-wire rate-limit drops for one connection (0 for unknown/never-limited connections).</summary>
+        public long GetSystemWireDrops(long connId)
+        {
+            if (!_systemWireWindows.TryGetValue(connId, out var w)) return 0;
+            lock (w) return w.Drops;   // consistent with the write side — no torn 64-bit read on 32-bit runtimes
+        }
+
+        /// <summary>Test hook — rewinds one connection's system-wire window so the fixed 1-second rollover can be exercised without a sleep (internal test-only style, same as the rejection-log seams).</summary>
+        internal void AgeSystemWireWindowForTests(long connId, double seconds)
+        {
+            if (!_systemWireWindows.TryGetValue(connId, out var w)) return;
+            lock (w) w.WindowStart -= seconds;
         }
 
         /// <summary>Fixed-window rate state for one connection (ADR-0032).</summary>
@@ -1123,13 +1266,11 @@ namespace UniNet.Core.Hosting
         /// main-thread queueing. Pass it to the three-argument OnClientSceneLoaded overload. Thread-safe; no wire token.</summary>
         public long CaptureSceneLoadGeneration(long connId)
         {
-            lock (_gate)
-            {
-                foreach (var conn in _connections)
-                    if (conn.ConnId == connId && !conn.Disconnected)
-                        return System.Threading.Interlocked.Read(ref conn.SceneLoadGeneration);
-                return -1;
-            }
+            // Pre-auth hardening — O(1) index lookup instead of a registry-lock scan: wire 12 runs per report, so a
+            // packet-rate attacker must not serialise the main thread's registry lock. A detached connection reports -1.
+            return _connById.TryGetValue(connId, out var conn) && !conn.Disconnected
+                ? System.Threading.Interlocked.Read(ref conn.SceneLoadGeneration)
+                : -1;
         }
 
         /// <summary>Processes a queued scene-ready report on the main thread using its dispatch-receipt generation.
@@ -1336,9 +1477,9 @@ namespace UniNet.Core.Hosting
 
         private ServerConnection FindConnection(long connId)
         {
-            foreach (var conn in SnapshotConnections())
-                if (conn.ConnId == connId) return conn;
-            return null;
+            // Pre-auth hardening — single index path (no lock, no copy, no fallback scan: a fallback would reintroduce the
+            // registry-lock contention this index exists to remove). Detached/unknown connIds return null.
+            return _connById.TryGetValue(connId, out var conn) ? conn : null;
         }
 
         private bool IsLiveConnection(long connId)

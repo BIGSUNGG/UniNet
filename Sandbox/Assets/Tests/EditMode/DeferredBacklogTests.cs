@@ -195,6 +195,7 @@ namespace UniNet.Tests
             try
             {
                 long droppedBefore = UniNetEnvironment.DroppedMainActions;
+                UniNetEnvironment.AgeMainQueueDropLogThrottleForTests(10);   // FR-06 — drop-log throttle: 만료된 창에서 시작해야 첫 드롭이 확실히 로그된다(정적 상태는 스위트 간 유지)
                 int ran = 0;
                 UniNetEnvironment.QueueOnMain(() => ran += 1);
                 UniNetEnvironment.QueueOnMain(() => ran += 10);
@@ -202,8 +203,8 @@ namespace UniNet.Tests
                 UniNetEnvironment.QueueOnMain(() => ran += 1000);   // over the cap — dropped, but explicitly
 
                 Assert.AreEqual(2, UniNetEnvironment.PendingMainActions, "상한까지 적재된다");
-                Assert.AreEqual(2, UniNetEnvironment.DroppedMainActions - droppedBefore, "초과 적재는 카운터로 명시 관측된다");
-                Assert.AreEqual(2, faults.Count, "드롭은 LogFault로 노출된다 — 조용한 삼킴이 아니다");
+                Assert.AreEqual(2, UniNetEnvironment.DroppedMainActions - droppedBefore, "초과 적재는 카운터로 명시 관측된다 — 카운터는 드롭마다 전량 집계");
+                Assert.AreEqual(1, faults.Count, "드롭은 LogFault로 노출된다 — 조용한 삼킴이 아니다(첫 드롭 + 5초 1회 스로틀이라 같은 창의 2번째는 억제)");
                 Assert.IsInstanceOf<System.InvalidOperationException>(faults[0]);
 
                 UniNetEnvironment.PumpMain();
