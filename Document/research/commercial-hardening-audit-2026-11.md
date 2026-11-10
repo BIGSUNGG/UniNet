@@ -78,6 +78,21 @@ goal `20261110140734-b58vqh`의 원장이다. 보안·속도·구조(확장성·
 | R1-F22 | 보안 기본값 미설정: `MaxConnections` 기본 0(무제한), `ServerRpcRateLimitPerSecond` 기본 0, 옵션 없는 `ServerAsync`가 `ListenAsync(port, null)`로 상한 미전달, 미설정 경고 없음 | `UniNetEndpointOptions.cs:57`, `NetworkServer.cs:179`, `UniNetManager.cs:66-70` | D |
 | R1-F23 | 게임 ServerRpc 파싱 실패가 패킷당 `LogException`(레이트리밋 기본 0으로 묶이지 않음) | `Emitter.cs:1066` + `NetworkServer.cs:974` `limit <= 0 → true` | D |
 
+#### 1.6 묶음 진행 상태
+
+| 묶음 | 범위 | 상태 | 증거 |
+| --- | --- | --- | --- |
+| S | R1-F01~F08, R1-F24 | **완료 · 커밋됨** (`bfd324e`, 단언 보강 `cf4a429`) | 생성기 59/59 ×2경로(`Builds/gen-tests-r1s3.log`), EditMode 356/355/0/1(`Builds/tests-editmode-r1s2.xml`), PlayMode 52/52 ×2(`Builds/gates-pm5.status`·`Builds/gates-pm6.status`), 2proc CLIENT/SERVER EXIT=0·score=89 |
+| P | R1-F09~F15 | 미착수 | — |
+| T | R1-F16~F21 | 미착수 | — |
+| D | R1-F22~F23 | 미착수(보안 파괴 변경 — 기본값 의미 변경은 원장 정책상 허용 범위) | — |
+
+**S 묶음 diff 리뷰(3회, 지적 전부 반영):** 1차 [반드시]0·[권장]5 → 5건 수정(버전 0.25.0/0.3.1 정합, 조용 드롭 카운터 테스트 추가, 문서 범위 한정, `IsReserved` 노출로 상수 드리프트 제거, TearDown 정적 상태 복원) → 2차 [권장]3 → 3건 수정(README 문구 한정, changelog 5종→6종·58→59, 생성기 분기 순서 단언 추가) → 3차 [권장]1(`unapprovedAt < boundAt` 누락) → `cf4a429`로 반영, 게이트 재실행 59/59. 리뷰 3회 예산 소진 후 마지막 1항은 리뷰어가 직접 제시한 수정안을 그대로 적용했다.
+
+**수용한 잔여 위험(S):** 5개 시스템 와이어가 하나의 연결당 창을 공유하므로 초당 32건 초과 버스트에서 wire 15(자발 퇴장)가 드롭될 수 있다 — 공격자는 어차피 퇴장 통지를 생략할 수 있어 새 권한이 생기지 않고 결과는 그레이스 세션 불필요 유지(토큰 필요)뿐이다. ADR-0058에 기록.
+
+**도구 오탐 기록:** pi-lens가 ①`UniNet.Generated.__UniNetRegistration`(생성기 방출 타입, 디스크에 없음) ②`RecordingChannel`·`TestPortAllocator`(같은 네임스페이스·같은 asmdef의 internal 타입)을 "찾을 수 없음"으로 반복 차단했다. 실제 Unity 컴파일은 통과했고 NUnit XML에 해당 테스트 6건이 실행 기록으로 남았다 — 게이트 판정은 Unity 컴파일·실행 증거를 따른다.
+
 #### 1.2 DECIDE (반복 종료 후 질문)
 
 | ID | 결정할 것 | 양측 |
