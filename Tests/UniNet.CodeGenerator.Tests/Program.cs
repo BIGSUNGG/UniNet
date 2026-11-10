@@ -109,7 +109,7 @@ internal static class Program
         int queueAt = sceneReport.IndexOf("OnClientSceneLoaded", StringComparison.Ordinal);
         int malformedHits = sceneReport.Split(new[] { "ReportMalformedSystemWire" }, StringSplitOptions.None).Length - 1;
         Check(unapprovedAt >= 0 && boundAt >= 0 && parseAt >= 0 && queueAt >= 0
-              && unapprovedAt < queueAt && boundAt < parseAt && parseAt < queueAt && malformedHits >= 2,
+              && unapprovedAt < boundAt && unapprovedAt < queueAt && boundAt < parseAt && parseAt < queueAt && malformedHits >= 2,
             "pre-auth hardening — wire 12 keeps gate→bound→parse→queue order and counts malformed drops on every rejection branch"
             + " (unapproved=" + unapprovedAt + " bound=" + boundAt + " parse=" + parseAt + " queue=" + queueAt + " malformedBranches=" + malformedHits + ")");
 
