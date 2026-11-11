@@ -227,5 +227,59 @@ namespace UniNet.Tests
             Assert.IsTrue(history.Sample(1.0, out var x, out _, out _));
             Assert.AreEqual(0f, x, 1e-4);
         }
+
+        // R3-F03 — boundary contract of the binary-search sampling: empty / single sample / out of range, plus the ring
+        // wraparound (where the modulo indexing of the new search could drift from the old oldest→newest scan).
+        [Test]
+        public void SnapshotBuffer_경계와_링_랩어라운드에서_동일한_보간을_유지한다()
+        {
+            Assert.IsFalse(new SnapshotBuffer<float>(4, (a, b, t) => a + (b - a) * (float)t).TrySample(0.0, out _), "빈 버퍼 — 질의 실패");
+
+            var buffer = new SnapshotBuffer<float>(4, (a, b, t) => a + (b - a) * (float)t);
+            buffer.Add(1.0, 10f);
+            Assert.IsTrue(buffer.TrySample(0.0, out var single));
+            Assert.AreEqual(10f, single, 1e-5, "1샘플 — 이전 시각 질의는 유일 샘플 홀드");
+            Assert.IsTrue(buffer.TrySample(5.0, out single));
+            Assert.AreEqual(10f, single, 1e-5, "1샘플 — 이후 시각 질의도 유일 샘플 홀드");
+
+            buffer.Add(2.0, 20f);   // 용량(4)을 넘겨 링이 한 바퀴 감기게 한다 — 최신 창은 t=3..6
+            buffer.Add(3.0, 30f);
+            buffer.Add(4.0, 40f);
+            buffer.Add(5.0, 50f);
+            buffer.Add(6.0, 60f);
+            Assert.AreEqual(4, buffer.SampleCount, "보유 상한 = 용량");
+            Assert.IsTrue(buffer.TrySample(5.5, out var mid));
+            Assert.AreEqual(55f, mid, 1e-5, "랩어라운드 후 — 최신 구간 보간 (5~6초)");
+            Assert.IsTrue(buffer.TrySample(3.0, out var oldestExact));
+            Assert.AreEqual(30f, oldestExact, 1e-5, "랩어라운드 후 — 가장 오래된 샘플 정확값");
+            Assert.IsTrue(buffer.TrySample(2.0, out var beforeHold));
+            Assert.AreEqual(30f, beforeHold, 1e-5, "랩어라운드 후 — 창 이전 시각은 가장 오래된 값 홀드");
+            Assert.IsTrue(buffer.TrySample(9.0, out var afterHold));
+            Assert.AreEqual(60f, afterHold, 1e-5, "랩어라운드 후 — 창 이후 시각은 최신 값 홀드");
+        }
+
+        [Test]
+        public void PositionHistory_경계와_랩어라운드에서_동일한_보간을_유지한다()
+        {
+            Assert.IsFalse(new PositionHistory(4).Sample(0.0, out _, out _, out _), "빈 히스토리 — 질의 실패");
+
+            var history = new PositionHistory(4);
+            history.Record(1.0, 10f, 0f, 0f);
+            Assert.IsTrue(history.Sample(0.0, out var x, out _, out _));
+            Assert.AreEqual(10f, x, 1e-4, "1샘플 — 이전 시각 질의는 유일 샘플 홀드");
+            Assert.IsTrue(history.Sample(5.0, out x, out _, out _));
+            Assert.AreEqual(10f, x, 1e-4, "1샘플 — 이후 시각 질의도 유일 샘플 홀드");
+
+            for (int k = 2; k <= 6; k++) history.Record(k, k * 10f, 0f, 0f);   // 6회 기록 — 용량 4를 넘겨 링 감김 (최신 창 t=3..6)
+            Assert.AreEqual(4, history.SampleCount, "보유 상한 = 용량");
+            Assert.IsTrue(history.Sample(5.5, out x, out _, out _));
+            Assert.AreEqual(55f, x, 1e-4, "랩어라운드 후 — 최신 구간 보간 (5~6초)");
+            Assert.IsTrue(history.Sample(3.0, out x, out _, out _));
+            Assert.AreEqual(30f, x, 1e-4, "랩어라운드 후 — 가장 오래된 샘플 정확값");
+            Assert.IsTrue(history.Sample(2.0, out x, out _, out _));
+            Assert.AreEqual(30f, x, 1e-4, "랩어라운드 후 — 창 이전 시각은 가장 오래된 값 홀드");
+            Assert.IsTrue(history.Sample(9.0, out x, out _, out _));
+            Assert.AreEqual(60f, x, 1e-4, "랩어라운드 후 — 창 이후 시각은 최신 값 홀드");
+        }
     }
 }

@@ -50,25 +50,35 @@ namespace UniNet.Core.Hosting
         {
             if (_count == 0) { x = y = z = 0; return false; }
 
-            int oldest = (_head - _count + _ring.Length) % _ring.Length;
-            for (int i = 1; i < _count; i++)
-            {
-                var a = _ring[(oldest + i - 1) % _ring.Length];
-                var b = _ring[(oldest + i) % _ring.Length];
-                if (time <= b.Time)
-                {
-                    double span = b.Time - a.Time;
-                    double alpha = span > 0 ? Math.Min(1.0, Math.Max(0.0, (time - a.Time) / span)) : 1.0;
-                    x = (float)(a.X + (b.X - a.X) * alpha);
-                    y = (float)(a.Y + (b.Y - a.Y) * alpha);
-                    z = (float)(a.Z + (b.Z - a.Z) * alpha);
-                    return true;
-                }
-            }
             ref var latest = ref _ring[(_head - 1 + _ring.Length) % _ring.Length];
-            x = latest.X;
-            y = latest.Y;
-            z = latest.Z;
+            // Single sample and past-the-latest queries share the end-value hold (the negated form also covers a NaN query
+            // time, exactly as the old pair scan fell through to the latest). R3-F03 — unchanged boundary behavior.
+            if (_count == 1 || !(time <= latest.Time))
+            {
+                x = latest.X;
+                y = latest.Y;
+                z = latest.Z;
+                return true;
+            }
+
+            int oldest = (_head - _count + _ring.Length) % _ring.Length;
+            // R3-F03 — Record keeps the time axis strictly ascending, so "first sample at or after time" is monotone: binary
+            // search replaces the oldest→newest scan (which walked nearly the whole ring for a near-latest query, per rewind).
+            // The selected pair and its alpha are identical to the scan's.
+            int lo = 1, hi = _count - 1;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                if (time <= _ring[(oldest + mid) % _ring.Length].Time) hi = mid;
+                else lo = mid + 1;
+            }
+            var a = _ring[(oldest + lo - 1) % _ring.Length];
+            var b = _ring[(oldest + lo) % _ring.Length];
+            double span = b.Time - a.Time;
+            double alpha = span > 0 ? Math.Min(1.0, Math.Max(0.0, (time - a.Time) / span)) : 1.0;
+            x = (float)(a.X + (b.X - a.X) * alpha);
+            y = (float)(a.Y + (b.Y - a.Y) * alpha);
+            z = (float)(a.Z + (b.Z - a.Z) * alpha);
             return true;
         }
 

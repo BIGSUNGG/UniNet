@@ -390,5 +390,37 @@ namespace UniNet.Tests
             UniNetEnvironment.PumpMain();
             Assert.AreEqual(chB.UniNetConnId, server.GetOwner(player.NetId), "유예 비활성 — 즉시 재배정 (통보 무해)");
         }
+
+        // R3-F01 — the tombstone prune used to sit BELOW `if (_graceSessions.Count == 0) return;` in SweepGraceSessions, so the
+        // voluntary-leave path (which deliberately saves no grace session) left a tombstone that no later sweep could ever reach:
+        // one permanent entry per connect→leave→reconnect cycle, driven purely from the remote side. The prune must be reachable
+        // with the grace registry EMPTY.
+        [Test]
+        public void 유예_세션이_비어도_묘비가_스윕에서_프루닝된다()
+        {
+            var server = new NetworkServer { SessionGraceSeconds = 30 };
+            UniNetEnvironment.SetServer(server);
+            var chA = new RecordingChannel();
+            server.AttachConnection(chA);
+            server.OnClientVersionDeclared(chA.UniNetConnId, server.ExpectedProtocolVersion ?? "");   // CON-001 — real clients declare automatically; fake channels must too
+            UniNetEnvironment.PumpMain();
+            string token = server.SnapshotConnections()[0].SessionToken;
+
+            server.OnIntentionalLeave(chA.UniNetConnId);   // wire 15 — burns the token: tombstone only, NO grace session
+            server.DetachConnection(chA);
+            UniNetEnvironment.PumpMain();
+            Assert.AreEqual(1, server.ClosedResumeTokenCount, "유예 세션 없이 묘비 1개 (자발 퇴장 경로)");
+
+            // a LIVE successor separates the outcomes: tombstone → UnknownToken, pruned/unknown token → retryable SessionNotFound
+            var chB = new LeaveResultChannel();
+            server.AttachConnection(chB);
+            server.OnClientVersionDeclared(chB.UniNetConnId, server.ExpectedProtocolVersion ?? "");   // CON-001 — real clients declare automatically; fake channels must too
+            UniNetEnvironment.PumpMain();
+            Assert.AreEqual(GraceResumeResult.UnknownToken, server.ResumeSession(token, chB.UniNetConnId), "스윕 전 — 묘비가 종결 사유를 보고");
+
+            server.SweepGraceSessions(double.MaxValue);   // _graceSessions is EMPTY here — the prune must still run (R3-F01)
+            Assert.AreEqual(0, server.ClosedResumeTokenCount, "유예 세션이 비어 있어도 묘비 프루닝 도달 — 무한 누적 없음");
+            Assert.AreEqual(GraceResumeResult.SessionNotFound, server.ResumeSession(token, chB.UniNetConnId), "프루닝 후 — 묘비 소멸 (일반 미지 토큰 경로)");
+        }
     }
 }

@@ -177,6 +177,18 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 
 **도구 오탐(라운드 2에서 재확인):** pi-lens LSP 세션 스냅숏이 이번 라운드 신규 멤버(`UniNetEndpointOptions.ApplyTo`/`CreateSecureDefaults`, `NetworkServer.MalformedServerRpcDrops`, `UniNetEnvironment.RejectedAdmissionsOnReserve`)를 반복해서 "정의 없음"으로 보고했다. 반증 3종: ① 소스에 실재(`UniNetEndpointOptions.cs:134,145`) ② **컴파일된 어셈블리**에 심볼 존재(`Sandbox/Library/ScriptAssemblies/UniNet.Core.dll`에서 `CreateSecureDefaults` 매치) ③ 해당 계약을 검증하는 NUnit 테스트가 Passed(`SecureDefaultsTests` 7/7 — `코어_직접_호스트도_옵션을_런타임에_적용한다`). 타입 중복 정의도 없음(정의 1곳). 판정 근거는 Unity 컴파일·실행 증거를 따른다.
 
+### 라운드 3 (2026-11-11) — 관점 3명
+
+| 관점 | 판정 | 신규 |
+| --- | --- | --- |
+| 보안 | ISSUES | **MAJOR 1**(R3-F01) · MINOR 1(R3-F02) |
+| 속도 | ISSUES | 권장 4(R3-F04~F07) |
+| 구조 | ISSUES | MINOR 3(R3-F08~F10) |
+
+**수정·커밋 완료:** R3-F01(묘비 프루닝 도달 불가 — 원격 유발 무한 성장), R3-F02(`ForceSendHeld` 예외 시 풀 배열 누수), R3-F03(샘플 버퍼 선형 스캔 → 이진 탐색). 증거: EditMode **388건 중 387 통과·기존 `[Ignore]` 1·실패 0**(`Builds/tests-editmode-r3.xml`).
+
+**미착수(기록):** R3-F04 `InvalidateDeferredRecipient`가 호출마다 O(D) 전수(전이 수에 곱해짐) · R3-F05 병합마다 full 재직렬화(동일 키 중복 후보 빈도 미측정) · R3-F06 리더 스레드가 O(C) 스냅숏 발행을 대신 수행 · R3-F07 `ReportMalformedServerRpc`가 카운터/로그 판정을 별개 호출로 나눠 한쪽만 부르면 계약이 조용히 깨짐 · R3-F08 `ApplyTo` 미호출 시 승인자·버전 타임아웃이 조용히 사라지는 무신호 경로 · R3-F09 옵션 DTO가 `NetworkServer`를 아는 양방향 의존 · R3-F10 샘플 버퍼가 아닌 `NetworkServer` 쪽 잔여 항목은 위 04~06에 포함.
+
 #### 2.2 라운드 2에서 오탐으로 배제한 것
 
 `ResetRejectionLogThrottleForTests` public 노출(실제 internal + InternalsVisibleTo) · `SnapshotConnections()` public 남용(디버거 창이 정당 소비) · `MalformedServerRpcDrops` conn별 접근자 부재(doc에 전역 계약 명시) · `DeferredDelta` 정렬 스코어 유실(sealed class 확인) · 펌프 예산이 배치 수신 지연을 만든다(배치 1건=액션 1건).

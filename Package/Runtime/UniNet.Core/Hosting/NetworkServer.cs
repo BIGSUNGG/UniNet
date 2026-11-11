@@ -1716,6 +1716,19 @@ namespace UniNet.Core.Hosting
             _nextGraceSweep = time + 0.5;
             lock (_gate)
             {
+                // REC-001 — prune tombstones past their original expiry (bounded memory: at most one grace window of closed tokens).
+                // R3-F01 — this MUST stay ABOVE the no-grace-session early return: tombstones are written by the voluntary-leave
+                // path (which deliberately saves NO grace session) and by reattach consumption, so keying the prune to a
+                // non-empty _graceSessions made it unreachable the moment the last session expired — one permanent tombstone per
+                // connect→leave→reconnect cycle (remote-driven, unbounded). Pruning FIRST is order-equivalent: the expiry block
+                // below stamps fresh tombstones with a sweep-time window (time + SessionGraceSeconds), which this rule never deletes.
+                List<string>? spent = null;
+                foreach (var kv in _closedResumeTokens)
+                    if (time > kv.Value.ExpiresAt)
+                        (spent ??= new List<string>()).Add(kv.Key);
+                if (spent != null)
+                    foreach (var tk in spent) _closedResumeTokens.Remove(tk);
+
                 if (_graceSessions.Count == 0) return;
                 List<string>? expired = null;
                 foreach (var kv in _graceSessions)
@@ -1734,14 +1747,16 @@ namespace UniNet.Core.Hosting
                     }
                     ReassignOwnership();
                 }
-                // REC-001 — prune tombstones past their original expiry (bounded memory: at most one grace window of closed tokens)
-                List<string>? spent = null;
-                foreach (var kv in _closedResumeTokens)
-                    if (time > kv.Value.ExpiresAt)
-                        (spent ??= new List<string>()).Add(kv.Key);
-                if (spent != null)
-                    foreach (var tk in spent) _closedResumeTokens.Remove(tk);
             }
+        }
+
+        /// <summary>
+        /// REC-001 test observer — number of retained closed-session tombstones (bounded by one grace window). Internal: UniNet.Core
+        /// grants InternalsVisibleTo to the test assemblies (AssemblyInfo.cs), so this adds no public surface.
+        /// </summary>
+        internal int ClosedResumeTokenCount
+        {
+            get { lock (_gate) return _closedResumeTokens.Count; }
         }
 
         /// <summary>Whether a connId is held by an active grace session (ADR-0034 — ReassignOwnership skips these).</summary>
@@ -2419,26 +2434,35 @@ namespace UniNet.Core.Hosting
             int spent = 0;
             int recipientCursor = 0;
             SpawnPose pose = default;   // R1-F10 — one spawn read per forced entry for every recipient
-            for (int i = 0; i < connections.Count; i++)
+            try
             {
-                var conn = connections[i];
-                if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001/SCN-002 — same receive gates as the tick send loop
-                if (held.Recipients == null) continue;   // defensive — every entry reaching the merge fallback has recipients stamped
-                while (recipientCursor < held.Recipients.Length && held.Recipients[recipientCursor] < conn.ConnId)
-                    recipientCursor++;
-                if (recipientCursor >= held.Recipients.Length || held.Recipients[recipientCursor] != conn.ConnId
-                    || !held.IsRecipientIndex(recipientCursor) || !IsRelevant(entry, conn, held.NetId, ref pose))
-                    continue;
-                var payload = conn.ConnId == entry.OwnerConnId ? held.Owner : held.Others;
-                if (IsEmpty(payload)) continue;
-                var batch = _batchRel[i];
-                var candidate = new ReplicateEntry(held.NetId, held.SubId, held.MethodId, payload);
-                if (batch.Count > 0 && batch.Bytes + candidate.WireBytes > MaxReplicateBatchBytes)
-                    FlushBatch(batch, conn.Channel, unreliable: false);   // reliable — the merge fallback must not ride the lossy stream
-                batch.Add(candidate);
-                spent += payload.Length;
+                for (int i = 0; i < connections.Count; i++)
+                {
+                    var conn = connections[i];
+                    if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001/SCN-002 — same receive gates as the tick send loop
+                    if (held.Recipients == null) continue;   // defensive — every entry reaching the merge fallback has recipients stamped
+                    while (recipientCursor < held.Recipients.Length && held.Recipients[recipientCursor] < conn.ConnId)
+                        recipientCursor++;
+                    if (recipientCursor >= held.Recipients.Length || held.Recipients[recipientCursor] != conn.ConnId
+                        || !held.IsRecipientIndex(recipientCursor) || !IsRelevant(entry, conn, held.NetId, ref pose))
+                        continue;
+                    var payload = conn.ConnId == entry.OwnerConnId ? held.Owner : held.Others;
+                    if (IsEmpty(payload)) continue;
+                    var batch = _batchRel[i];
+                    var candidate = new ReplicateEntry(held.NetId, held.SubId, held.MethodId, payload);
+                    if (batch.Count > 0 && batch.Bytes + candidate.WireBytes > MaxReplicateBatchBytes)
+                        FlushBatch(batch, conn.Channel, unreliable: false);   // reliable — the merge fallback must not ride the lossy stream
+                    batch.Add(candidate);
+                    spent += payload.Length;
+                }
             }
-            held.ReleaseRecipients();
+            finally
+            {
+                // R3-F02 — the entry already left _queue/its index, so nothing else releases it: an IsRelevant hook or an
+                // intermediate FlushBatch fault must still return the pooled overflow array exactly once (ReleaseRecipients
+                // is idempotent — it nulls the reference before returning the pool array).
+                held.ReleaseRecipients();
+            }
             if (spent > 0) _deferredForcedSends++;   // count actual forced deliveries, not zero-recipient attempts
             return spent;
         }

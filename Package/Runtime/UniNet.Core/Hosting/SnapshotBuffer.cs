@@ -53,21 +53,28 @@ namespace UniNet.Core.Hosting
         public bool TrySample(double renderTime, out T value)
         {
             if (_count == 0) { value = default; return false; }
+            // R3-F03 — single sample: the pair scan below had no pair to walk and held the only value; keep exactly that.
+            if (_count == 1) { value = Peek(-1).Value; return true; }
+            // Past the latest snapshot (NaN renderTime included — the negated form is the NaN-safe hold) — freeze under starvation.
+            if (!(renderTime <= Peek(-1).Time)) { value = Peek(-1).Value; return true; }
 
             int oldest = (_head - _count + _ring.Length) % _ring.Length;
-            for (int i = 1; i < _count; i++)
+            // R3-F03 — the time axis is strictly ascending (Add discards reversals/duplicates), so "first sample at or after
+            // renderTime" is a monotone predicate over the pair index: binary search it instead of scanning oldest→newest (the
+            // scan walked nearly the whole ring whenever renderTime sat near the latest sample, once per remote object per
+            // frame). The selected pair and its alpha are IDENTICAL to the scan's — same interpolation input, same boundaries.
+            int lo = 1, hi = _count - 1;   // hi is a valid pair index: the hold check above proved a sample at/after renderTime exists
+            while (lo < hi)
             {
-                var (t0, v0) = _ring[(oldest + i - 1) % _ring.Length];
-                var (t1, v1) = _ring[(oldest + i) % _ring.Length];
-                if (renderTime <= t1)
-                {
-                    double span = t1 - t0;
-                    double alpha = span > 0 ? Math.Min(1.0, Math.Max(0.0, (renderTime - t0) / span)) : 1.0;
-                    value = _lerp(v0, v1, alpha);
-                    return true;
-                }
+                int mid = lo + ((hi - lo) >> 1);
+                if (renderTime <= _ring[(oldest + mid) % _ring.Length].Time) hi = mid;
+                else lo = mid + 1;
             }
-            value = Peek(-1).Value;   // past the latest — hold (freeze under starvation)
+            var (t0, v0) = _ring[(oldest + lo - 1) % _ring.Length];
+            var (t1, v1) = _ring[(oldest + lo) % _ring.Length];
+            double span = t1 - t0;
+            double alpha = span > 0 ? Math.Min(1.0, Math.Max(0.0, (renderTime - t0) / span)) : 1.0;
+            value = _lerp(v0, v1, alpha);
             return true;
         }
 
