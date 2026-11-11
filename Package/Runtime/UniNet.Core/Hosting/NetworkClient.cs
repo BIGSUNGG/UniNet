@@ -228,7 +228,7 @@ namespace UniNet.Core.Hosting
                 payload = w.ToArray();
             }
             finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)
-            sender.UniNetSend(10, payload, global::DRPC.RpcDeliveryMode.ReliableOrdered);   // same wire-10 envelope as the hub's initial request
+            sender.UniNetSend(UniNetWireIds.ResumeRequest, payload, global::DRPC.RpcDeliveryMode.ReliableOrdered);   // same wire-10 envelope as the hub's initial request
         }
     }
 }

@@ -23,7 +23,33 @@
 ## 구성 요소 (구현 — [[0008-구현-아키텍처]])
 
 - **UniNet.CodeGenerator** (`CodeGenerator/`) — Roslyn 4.3 소스 제너레이터. NetworkBehaviour 파생의 RPC·리플리케이션 멤버를 스캔해 DRPC 런타임 수동 구성 API로 허브 배선·타입별 partial 구현·델타 핸들을 방출한다. DRPC/MP 제너레이터와는 체이닝하지 않는다.
-- **UniNet.Core.Hosting** (`Package/Runtime/UniNet.Core/Hosting/`) — 순수 C# 런타임. NetworkServer(연결·소유권·리플리케이션 틱 — P3 가시성·우선순위·휴면·주기·채널 예산 스케줄링 포함)·NetworkClient(Welcome·소유권 맵)·UniNetEnvironment(메인 스레드 펌프)·UniNetDispatch(전역 디스패치 — 다중 어셈블리)·UniNetEndpointOptions(연결/보안 설정 래핑)·IUniNetReplicationPolicy(오브젝트 정책 계약 — [[0011-P3-리플리케이션-고급-정책]])·RpcSender(비소유 ServerRpc 발신자 주입 값 타입 — [[0056-비소유-RPC-발신자-컨텍스트-RpcSender-주입]])·SceneLoadMode(와이어 11 씬 전환 모드 Replace/Additive/Unload — [[0057-additive-씬-동기화]])·UniNetTime(서버 권위 단조 시계)·SnapshotBuffer(인터폴레이션 버퍼)·PositionHistory(리와인드 히스토리) — [[0012-P4-훅-시간동기화-인터폴레이션-리와인드-그리드]].
+- **UniNet.Core.Hosting** (`Package/Runtime/UniNet.Core/Hosting/`) — 순수 C# 런타임(엔진 무의존). 공개 타입 전수(파일 기준, R1-F19):
+  - `NetworkServer` — 연결 수명주기·소유권·스폰/파괴·리플리케이션 틱(P3 가시성·우선순위·휴면·주기·채널 예산)·승인/레이트리밋/트래픽 집계. 중첩 `ServerObjectEntry`(오브젝트 엔트리)·`SubObjectEntry`(서브 슬롯)·`ServerConnection`(연결 상태)
+  - `NetworkClient` — 클라 등록부·소유권 맵·Welcome 상태(connId·서버 버전·세션 토큰)·RTT·종료 사유·폴트 카운터
+  - `UniNetEnvironment` — 메인 스레드 펌프·전역 서버/클라 슬롯·시스템 채널/발신자 슬롯·`LogFault`
+  - `UniNetDispatch` — 전역 디스패치 테이블(다중 어셈블리 등록·GEN-001 정책, 중첩 `Entry`)
+  - `UniNetWireIds` — 시스템 와이어 id 1~15와 예약 경계(`ReservedMethodIdBoundary`=64)의 **단일 정의** — 생성 코드가 리터럴 대신 참조한다
+  - `Fnv1a` — 결정적 FNV-1a 해시(타입 키 `Hash64`·RPC 메서드 id `MethodId` — 후자는 예약 경계 이상으로 보정)
+  - `UniNetHubFactory` — 생성 허브 쌍 팩토리 계약(생성 코드가 구현·등록)
+  - `UniNetEndpointOptions` — 연결/보안/버전/승인/레이트리밋 옵션 래퍼
+  - `IUniNetSystemChannel` — 서버 허브가 구현하는 시스템 메시지 발신 계약(Welcome·소유권·리플리케이션·스폰/파괴·시간·씬·재개 결과)
+  - `IUniNetClientSender` — 클라 허브가 구현하는 C→S 발신 계약(어셈블리 무관 전송)
+  - `UniNetReplicationHandler` — 타입별 복제 핸들러 계약(델타 비교/적용/RepNotify)
+  - `UniNetTypeRegistry` — 타입→복제 핸들러 전역 등록소
+  - `UniNetBatchRegistry` — 와이어 13 methodId→`UniNetDeltaApplier` 전역 라우팅 등록소
+  - `UniNetDeltaApplier` — 복제 델타 적용자 델리게이트
+  - `UniNetSpawnRegistry` — NetworkBehaviour 타입 키 등록소(스폰 프리팹 구성 검증 — ADR-0024)
+  - `UniNetConnectionApprover` / `UniNetApprovalRequest` — 게임 접속 승인 콜백 계약과 전달 데이터(ADR-0047)
+  - `IUniNetReplicationPolicy` — 오브젝트 단위 복제 정책 계약(가시성·우선순위·휴면·주기·전달 — [[0011-P3-리플리케이션-고급-정책]])
+  - `RpcSender` — 비소유 ServerRpc 발신자 주입 값 타입([[0056-비소유-RPC-발신자-컨텍스트-RpcSender-주입]])
+  - `SceneLoadMode` — 와이어 11 씬 전환 모드(Replace/Additive/Unload — ADR-0057)
+  - `GraceResumeResult` — 재개 결과 열거형(None/Reattached/SessionNotFound/Expired/UnknownToken — REC-001)
+  - `UniNetTime` — 서버 권위 단조 시계
+  - `SnapshotBuffer<T>` — 인터폴레이션 스냅샷 버퍼
+  - `PositionHistory` — 리와인드 위치 히스토리
+  - `INetworkMoveSimulation` / `MoveSimulation<TInput,TState>` — 고정 스텝 이동 시뮬레이션 계약과 표준 구현(예측·롤백·상태 조정 — ADR-0038)
+  - `IUniNetSpawnTransform` — 스폰 와이어용 트랜스폼 공급 계약
+  - `UniNetTrafficCounters` — 스레드 안전 트래픽 카운터(페이로드 바이트 계약 — ADR-0029)
 - **UniNet.Unity** (`Package/Runtime/UniNet.Unity/`) — MonoBehaviour 바인딩. NetworkBehaviour(netId=에디트 타임 각인 직렬화 아이디(GlobalObjectId 해시)·경로 해시 폴백 — ADR-0023·IsOwner)·NetworkSpawnable(프리팹 마킹 마커·ADR-0024)·UniNetPrefabTable(스폰 프리팹 런타임 해석 테이블)·UniNetManager(연결 수명주기)·UniNetDriver(구동기).
 - **UniNet.Unity.Editor** (`Package/Runtime/UniNet.Unity.Editor/`) — 에디터 전용. 씬 저장 시 NetworkBehaviour에 안정 netId(GlobalObjectId 해시)를 각인하는 SceneNetIdPostprocessor(ADR-0023)·spawnable 프리팹 GUID 해시 각인+베이크 테이블(UniNetPrefabTable) 자동 생성하는 NetworkSpawnablePostprocessor(ADR-0024).
 - **RPC 매핑** — 사용법 partial 메서드 → 생성 코드가 DRPC 허브 프로시저로 변환. 전달 모드는 `Delivery`(ReliableOrdered·Unreliable) → `RpcDeliveryMode` 매핑.
@@ -31,7 +57,7 @@
 
 ## 의존성 규칙
 
-1. 게임 코드는 **UniNet API만** 사용한다. **DRPC·MessageProtocol 타입은 게임 코드에 노출하지 않는다를 원칙으로 한다** — 보안(연결 키·DTLS)·속도(전달 모드) 설정은 `UniNetEndpointOptions`처럼 UniNet 타입으로 래핑해 제공한다. (ADR-0008)
+1. 게임 코드는 **UniNet API만** 사용한다. UniNet 공개 API는 DRPC·MessageProtocol 타입을 요구하지 않는다 — 보안(연결 키·DTLS)·속도(전달 모드) 설정은 `UniNetEndpointOptions`처럼 UniNet 타입으로 래핑해 제공한다. (ADR-0008) 단 **커스텀 직렬화기는 예외**다: `[NetSerialize]` 타입의 정적 `Write/Read`(이동 시뮬레이션의 입력/상태 serializer 포함)는 MP의 `MessageBufferWriter/Reader`를 직접 사용해 작성한다(ADR-0020 — 유니넷 단독 구현). Unity 어셈블리는 동봉 DLL(`Package/Runtime/Dependencies`)을 asmdef `precompiledReferences`가 아닌 **자동 참조**로 사용하므로(`overrideReferences: false`), 게임 어셈블리도 이 타입들을 그대로 볼 수 있다. (R1-F20)
 2. UniNet은 기존 스택(DRPC·MessageProtocol·Communication)을 **우선 재사용**하고, 부족한 기능만 자체 구현한다. 우회·중복 구현이 필요해지면 ADR로 기록한다.
 3. 기존 스택 수정이 필요하면 각 저장소에서 처리하고 버전으로 참조한다 (참조 방식은 패키지 고정 — ADR-0003).
 
@@ -48,5 +74,5 @@
 
 ## 미정 사항
 
-- 어셈블리 구조(asmdef 분할) — [[plan]] Phase 0 스파이크 후 확정 (현행 스캐폴드: `Package/Runtime`에 UniNet.Core·UniNet.Unity·UniNet.Unity.Editor(에디터 전용 — ADR-0023) 3종)
+- ~~어셈블리 구조(asmdef 분할) — [[plan]] Phase 0 스파이크 후 확정~~ → **확정**: `Package/Runtime` 하위 `UniNet.Core`(엔진 무의존·순수 C#)·`UniNet.Unity`·`UniNet.Unity.Editor`(에디터 전용 — ADR-0023) **3 asmdef** (AGENTS.md 「프로젝트 사실」과 일치 — R1-F19)
 - 클라이언트-서버 간 공유 계약 코드 배치 방식

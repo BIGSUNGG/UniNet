@@ -11,6 +11,12 @@
 // Usage: dotnet run --project Tests/UniNet.CodeGenerator.Tests -c Release -- <path-to-UniNet.CodeGenerator.dll>
 // The generator DLL argument is what lets the parent run the same checks against the source-built analyzer and the
 // packaged Package/Runtime/UniNet.Unity/Analyzers/UniNet.CodeGenerator.dll in two separate processes.
+//
+// Generated-code dump: this host keeps everything in memory and writes no .cs artifact — there is NO canonical dump in
+// the repository. Any .gendump-fixture.cs at the repo root is stale local debris (gitignored, no longer matching the
+// emitter) and must never be read as a dump — delete it rather than update it. If a dump is needed for inspection,
+// regenerate it ad hoc with the ungated CodeGenerator/GenDump driver (its fixture paths are absolute — run it on this
+// machine) and never commit the output.
 
 using System.Reflection;
 using System.Runtime.Loader;
@@ -180,6 +186,70 @@ internal static class Program
         Check(gameServerHandlers.Count > 0 && noisyHandlers.Count == 0,
             "S2 — every game ServerRpc receive handler drops malformed payloads quietly (ReportMalformedServerRpc, no per-packet Debug.LogException)"
             + " (handlers=" + gameServerHandlers.Count + " offenders=" + string.Join(",", noisyHandlers) + ")");
+
+        // ── R1-F16 (structure audit) — system wire IDs have ONE definition. The emitted hubs must name every wire ID via
+        // UniNet.Core.Hosting.UniNetWireIds instead of a bare number: a template literal that drifts from the runtime still
+        // compiles and still sends, so nothing but this check makes the divergence visible.
+        var bareWireLiterals = new List<string>();
+        for (int wire = 1; wire <= 15; wire++)
+        {
+            bareWireLiterals.Add("SendRPC(" + wire + ",");
+            bareWireLiterals.Add("MethodCallActions.Add(" + wire + ",");
+            bareWireLiterals.Add("MethodDeliveryModes[" + wire + "] =");
+        }
+        bareWireLiterals.Add("RegisterClient(13,");
+        bareWireLiterals.Add("RegisterClient(14,");
+        var bareWireFound = bareWireLiterals.Where(p => generatedHub.Contains(p, StringComparison.Ordinal)).ToList();
+        int wireIdRefs = generatedHub.Split(new[] { "UniNetWireIds." }, StringSplitOptions.None).Length - 1;
+        Check(bareWireFound.Count == 0 && wireIdRefs >= 15,
+            "R1-F16 — every emitted system wire ID is named through UniNetWireIds, no bare literals (bare=[" + string.Join(",", bareWireFound)
+            + "] refs=" + wireIdRefs + ")");
+
+        // The reserved boundary (64) must exist ONCE and be consumed by both the FNV-1a range guard and the dispatch
+        // overwrite policy — a second literal copy is free to drift out of the reserved range in silence.
+        string wireIdsSource = File.ReadAllText(Path.Combine(coreDir, "Hosting", "UniNetWireIds.cs"));
+        string fnvSource = File.ReadAllText(Path.Combine(coreDir, "Hosting", "Fnv1a.cs"));
+        string dispatchSource = File.ReadAllText(Path.Combine(coreDir, "Hosting", "UniNetDispatch.cs"));
+        Check(wireIdsSource.Contains("ReservedMethodIdBoundary = 64", StringComparison.Ordinal)
+              && fnvSource.Contains("UniNetWireIds.ReservedMethodIdBoundary", StringComparison.Ordinal)
+              && dispatchSource.Contains("UniNetWireIds.ReservedMethodIdBoundary", StringComparison.Ordinal)
+              && !fnvSource.Contains("< 64", StringComparison.Ordinal)
+              && !dispatchSource.Contains("methodId < 64", StringComparison.Ordinal),
+            "R1-F16 — the reserved method-ID boundary (64) is a single constant consumed by Fnv1a.MethodId and UniNetDispatch"
+            + " (declared=" + wireIdsSource.Contains("ReservedMethodIdBoundary = 64", StringComparison.Ordinal)
+            + " fnv=" + fnvSource.Contains("UniNetWireIds.ReservedMethodIdBoundary", StringComparison.Ordinal)
+            + " dispatch=" + dispatchSource.Contains("UniNetWireIds.ReservedMethodIdBoundary", StringComparison.Ordinal) + ")");
+
+        // name<->number is the actual protocol contract: a swapped pair still emits constants and still compiles, so pin
+        // all fifteen against the documented wire table.
+        var wirePairs = new (string Name, int Id)[]
+        {
+            ("Welcome", 1), ("OwnerUpdate", 2), ("Spawn", 3), ("Destroy", 4), ("TimeSync", 5), ("DisconnectNotice", 6),
+            ("VersionDeclaration", 7), ("RttPing", 8), ("RttPong", 9), ("ResumeRequest", 10), ("LoadScene", 11),
+            ("SceneLoaded", 12), ("ReplicateBatch", 13), ("ResumeResult", 14), ("IntentionalLeave", 15),
+        };
+        var declared = wireIdsSource.Split('\n').Select(l => l.Trim()).ToList();
+        var wrongPairs = wirePairs
+            .Where(pair => !declared.Contains("public const int " + pair.Name + " = " + pair.Id + ";"))
+            .Select(pair => pair.Name + "!=" + pair.Id)
+            .ToList();
+        Check(wrongPairs.Count == 0,
+            "R1-F16 — UniNetWireIds keeps the documented name<->number table (mismatched=" + string.Join(",", wrongPairs) + ")");
+
+        // The runtime client sends are the other half of the contract: they call IUniNetClientSender.UniNetSend with a
+        // number, so a literal there drifts from the generated receivers without any compiler help.
+        var runtimeSendLiterals = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(repoRoot, "Package", "Runtime"), "*.cs", SearchOption.AllDirectories))
+        {
+            var text = File.ReadAllText(file);
+            for (int wire = 1; wire <= 15; wire++)
+                if (text.Contains("UniNetSend(" + wire + ",", StringComparison.Ordinal))
+                    runtimeSendLiterals.Add(Path.GetFileName(file) + ":" + wire);
+        }
+        bool wireSixNamed = generatedHub.Contains("ProcedureCallRequestMessage(0, global::UniNet.Core.Hosting.UniNetWireIds.DisconnectNotice", StringComparison.Ordinal);
+        Check(runtimeSendLiterals.Count == 0 && wireSixNamed,
+            "R1-F16 — runtime client sends and the wire-6 envelope name their wire through UniNetWireIds (literals=["
+            + string.Join(",", runtimeSendLiterals) + "] wire6=" + wireSixNamed + ")");
 
         using var pe = new MemoryStream();
         var emit = updated!.Emit(pe);

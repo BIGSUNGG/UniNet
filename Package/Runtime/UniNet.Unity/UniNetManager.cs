@@ -178,7 +178,7 @@ namespace UniNet.Unity
                 payload = w.ToArray();
             }
             finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)
-            sender.UniNetSend(12, payload, global::DRPC.RpcDeliveryMode.ReliableOrdered);
+            sender.UniNetSend(global::UniNet.Core.Hosting.UniNetWireIds.SceneLoaded, payload, global::DRPC.RpcDeliveryMode.ReliableOrdered);
         }
 
         /// <summary>
@@ -317,7 +317,7 @@ namespace UniNet.Unity
                 }
                 else
                 {
-                    sender.UniNetSend(15, Array.Empty<byte>(), global::DRPC.RpcDeliveryMode.ReliableOrdered);   // reflect path unavailable — best effort
+                    sender.UniNetSend(global::UniNet.Core.Hosting.UniNetWireIds.IntentionalLeave, Array.Empty<byte>(), global::DRPC.RpcDeliveryMode.ReliableOrdered);   // reflect path unavailable — best effort
                 }
                 hub.Disconnect();
                 hub.Dispose();
@@ -665,7 +665,7 @@ namespace UniNet.Unity
                     probe = w.ToArray();
                 }
                 finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)
-                UniNetEnvironment.ClientSender.UniNetSend(8, probe, global::DRPC.RpcDeliveryMode.ReliableOrdered);
+                UniNetEnvironment.ClientSender.UniNetSend(global::UniNet.Core.Hosting.UniNetWireIds.RttPing, probe, global::DRPC.RpcDeliveryMode.ReliableOrdered);
             }
         }
 

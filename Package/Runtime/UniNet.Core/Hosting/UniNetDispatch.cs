@@ -8,11 +8,12 @@ namespace UniNet.Core.Hosting
     /// <summary>
     /// Global dispatch table — generated code in each assembly registers its methods here, so any assembly's
     /// hub can dispatch the full method set on receive (multi-assembly support).
-    /// Registration policy (GEN-001): reserved wire IDs (&lt;64) overwrite silently — each assembly registers its own
-    /// internal handler under the same ID, so cross-assembly overwrite there is by design. User IDs (>=64, the FNV-1a
-    /// range) are idempotent for the same handler method and mode; a different handler (or a different mode) claiming
-    /// a taken user ID is rejected via LogFault and the first registration wins. Same-assembly conflicts are still
-    /// caught earlier by compile-time diagnostics (UNINET007).
+    /// Registration policy (GEN-001): reserved wire IDs (below <see cref="UniNetWireIds.ReservedMethodIdBoundary"/>)
+    /// overwrite silently — each assembly registers its own internal handler under the same ID, so cross-assembly
+    /// overwrite there is by design. User IDs (at or above the boundary, the FNV-1a range) are idempotent for the same
+    /// handler method and mode; a different handler (or a different mode) claiming a taken user ID is rejected via
+    /// LogFault and the first registration wins. Same-assembly conflicts are still caught earlier by compile-time
+    /// diagnostics (UNINET007).
     /// </summary>
     public static class UniNetDispatch
     {
@@ -68,17 +69,19 @@ namespace UniNet.Core.Hosting
                     return;
                 }
 
-                // Reserved wire IDs (<64): every assembly registers its own internal handler under the same ID
-                // (e.g. wires 13/14), so the silent overwrite is by design — multi-assembly wiring depends on it.
-                if (methodId < 64)
+                // Reserved wire IDs (below UniNetWireIds.ReservedMethodIdBoundary): every assembly registers its own
+                // internal handler under the same ID (e.g. wires 13/14), so the silent overwrite is by design —
+                // multi-assembly wiring depends on it.
+                if (methodId < UniNetWireIds.ReservedMethodIdBoundary)
                 {
                     table[methodId] = new Entry(handler, mode);
                     return;
                 }
 
-                // User IDs (>=64, the FNV-1a output range). Delegate identity must be method identity, not instance
-                // identity: a method-group argument produces a fresh delegate on every call (registrations rerun after
-                // domain reloads), so comparing delegate references would misreport an idempotent re-registration.
+                // User IDs (at or above the reserved boundary, the FNV-1a output range). Delegate identity must be
+                // method identity, not instance identity: a method-group argument produces a fresh delegate on every
+                // call (registrations rerun after domain reloads), so comparing delegate references would misreport an
+                // idempotent re-registration.
                 if (ReferenceEquals(existing.Handler.Target, handler.Target) && Equals(existing.Handler.Method, handler.Method))
                 {
                     if (existing.Mode == mode)

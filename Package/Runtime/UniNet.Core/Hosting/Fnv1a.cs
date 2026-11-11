@@ -18,8 +18,8 @@ namespace UniNet.Core.Hosting
             return hash;
         }
 
-        /// <summary>Computes a 32-bit FNV-1a hash for RPC method IDs. Guarantees a value of 64 or higher
-        /// so it never collides with the system-reserved range (0–63).</summary>
+        /// <summary>Computes a 32-bit FNV-1a hash for RPC method IDs. Guarantees a value at or above
+        /// <see cref="UniNetWireIds.ReservedMethodIdBoundary"/> so it never collides with the system-reserved wire range.</summary>
         public static int MethodId(string value)
         {
             uint hash = 2166136261;
@@ -29,7 +29,8 @@ namespace UniNet.Core.Hosting
                 hash *= 16777619;
             }
             int id = (int)(hash & 0x7FFFFFFF);
-            return id < 64 ? id + 64 : id;
+            int boundary = UniNetWireIds.ReservedMethodIdBoundary;
+            return id < boundary ? id + boundary : id;
         }
     }
 }
