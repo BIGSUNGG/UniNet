@@ -69,6 +69,21 @@ namespace UniNet.Core.Hosting
         };
         private bool[] _relevanceScratch = Array.Empty<bool>();
         private ulong[] _relevanceOverflowScratch = Array.Empty<ulong>();
+
+        // R4/P1 — per-connection loop invariants of ONE visibility pass, indexed parallel to the tick's connection snapshot and
+        // resolved lazily on the first object that reaches that connection (a connection every object skips therefore still
+        // never creates its visibility sets). Before this the pass re-resolved the connId's visible/ever-visible sets, viewer
+        // position and grid membership for EVERY (object × connection) pair — 200k dictionary probes on a 1000×200 tick.
+        private VisibilityCell[] _visibilityCells = Array.Empty<VisibilityCell>();
+
+        // R4/P3 — per-tick arena for the relevance words above the inline 64 bits. ONE capture per object, shared read-only by
+        // every sub candidate of that object; a candidate that outlives the tick copies its slice into a private pooled array
+        // (OwnOverflowWords) before the arena is reused, so the pool never sees a shared instance and nothing owns a slice.
+        private ulong[] _overflowArena = Array.Empty<ulong>();
+        private int _overflowArenaCursor;
+        private int _objectOverflowOffset;
+        private int _objectOverflowWords;
+
         private long _seq;
         private long _deferredCoalesced;   // FR-06 — deferrals merged into a retained latest-full-state entry
         private long _deferredForcedSends;   // FR-06 — entries force-sent past the budget because the queue hit the cap
@@ -2097,6 +2112,9 @@ namespace UniNet.Core.Hosting
             if (connections.Count == 0) return;
 
             EnsureBatchLists(connections.Count);
+            // R4/P1+P3 — the per-tick scratch is recycled as-is: no allocation once the peak sizes are reached.
+            ResetVisibilityCells(connections.Count);
+            _overflowArenaCursor = 0;
 
             bool timed = !double.IsNaN(time);
             int budget = timed ? ReplicationBudgetPerTickBytes : 0;   // immediate mode skips the budget policy too (P2-compatible contract)
@@ -2110,9 +2128,10 @@ namespace UniNet.Core.Hosting
                 foreach (var (netId, entry) in objects)
                 {
                     if (!UpdateVisibility(netId, entry, connections)) continue;   // irrelevant to every connection — skip compare and send (restores the baseline on re-entry)
+                    CaptureObjectOverflow(connections.Count);   // R4/P3 — one capture for every sub candidate of this object
 
                     // Fresh candidates reuse this tick's visibility bits; deferred candidates also check current relevancy.
-                    // Higher indexes use pooled words copied from the same visibility pass (no per-candidate connection scan).
+                    // Higher indexes read the object pass's shared words (no per-candidate rent/copy/return).
                     ulong relevantMask = 0;
                     int maskCount = Math.Min(connections.Count, 64);
                     for (int i = 0; i < maskCount; i++)
@@ -2157,7 +2176,8 @@ namespace UniNet.Core.Hosting
                                     Priority = policy?.NetworkPriority ?? 1f,
                                     EnqueuedAt = time,
                                     RelevantMask = relevantMask,
-                                    RelevantOverflow = CaptureRelevanceOverflow(connections.Count),
+                                    RelevantOverflow = ObjectOverflowWords,
+                                    OverflowOffset = _objectOverflowOffset,
                                     Seq = _seq++,
                                     ForceReliable = true,
                                 });
@@ -2200,7 +2220,8 @@ namespace UniNet.Core.Hosting
                                     Priority = policy?.NetworkPriority ?? 1f,
                                     EnqueuedAt = time,
                                     RelevantMask = relevantMask,
-                                    RelevantOverflow = CaptureRelevanceOverflow(connections.Count),
+                                    RelevantOverflow = ObjectOverflowWords,
+                                    OverflowOffset = _objectOverflowOffset,
                                     Seq = _seq++,
                                     ForceReliable = true,
                                 });
@@ -2225,7 +2246,8 @@ namespace UniNet.Core.Hosting
                             Priority = policy?.NetworkPriority ?? 1f,
                             EnqueuedAt = timed ? time : 0,
                             RelevantMask = relevantMask,
-                            RelevantOverflow = CaptureRelevanceOverflow(connections.Count),
+                            RelevantOverflow = ObjectOverflowWords,
+                            OverflowOffset = _objectOverflowOffset,
                             Seq = _seq++,
                             ForceReliable = flushReliable,
                         });
@@ -2338,32 +2360,51 @@ namespace UniNet.Core.Hosting
                     int spent = 0;
                     bool unreliable = !item.ForceReliable
                         && (entryPolicy?.NetworkReplicationDelivery ?? Delivery.ReliableOrdered) == Delivery.Unreliable;
-                    int recipientCursor = 0;
                     SpawnPose pose = default;   // R1-F10 — one spawn read per candidate for every deferred recipient
-                    for (int i = 0; i < connections.Count; i++)
+                    // R4/P2 — walk the RECIPIENTS, not every connection: a fresh candidate enumerates its visibility bits
+                    // (bit index == connection index), a deferred candidate merge-walks its retained ascending connId set against
+                    // the ascending snapshot. Both visit the recipients in the same index-ascending order the previous full
+                    // connection scan visited them in, so every connection's batch keeps the identical entry order — only the
+                    // non-recipient connections (R ≪ C under spatial culling) stop being touched per candidate.
+                    if (item.Recipients != null)
                     {
-                        var conn = connections[i];
-                        if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001 — undeclared connections receive no replication until approval; SCN-002 — scene-held connections wait for their ready report
-                        bool relevant;
-                        if (item.Recipients != null)
+                        int recipientCursor = 0;
+                        int connCursor = 0;   // monotonic — the fast-forward never rewinds
+                        while (recipientCursor < item.Recipients.Length)
                         {
-                            // Both snapshots are ascending: attach appends monotonic IDs; removal never reorders.
-                            while (recipientCursor < item.Recipients.Length && item.Recipients[recipientCursor] < conn.ConnId)
-                                recipientCursor++;
-                            relevant = recipientCursor < item.Recipients.Length && item.Recipients[recipientCursor] == conn.ConnId
-                                && item.IsRecipientIndex(recipientCursor) && IsRelevant(entry, conn, item.NetId, ref pose);
+                            int recipientIndex = recipientCursor++;
+                            if (!item.IsRecipientIndex(recipientIndex)) continue;
+                            long connId = item.Recipients[recipientIndex];
+                            // Both sequences strictly ascending and unique (attach appends monotonic IDs, removal never reorders):
+                            // a connId that detached since the deferral simply finds no match here.
+                            while (connCursor < connections.Count && connections[connCursor].ConnId < connId) connCursor++;
+                            if (connCursor >= connections.Count) break;   // no later recipient can match either
+                            var conn = connections[connCursor];
+                            if (conn.ConnId != connId) continue;
+                            if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001/SCN-002
+                            if (!IsRelevant(entry, conn, item.NetId, ref pose)) continue;
+                            spent += DeliverCandidate(item, entry, conn, connCursor, unreliable);
                         }
-                        else relevant = item.IsRecipientIndex(i);   // fresh candidates use this tick's index-stable visibility bits
-                        if (!relevant) continue;
-                        var payload = conn.ConnId == entry.OwnerConnId ? item.Owner : item.Others;
-                        if (IsEmpty(payload)) continue;
-
-                        var batch = unreliable ? _batchSeq[i] : _batchRel[i];
-                        var candidate = new ReplicateEntry(item.NetId, item.SubId, item.MethodId, payload);
-                        if (batch.Count > 0 && batch.Bytes + candidate.WireBytes > MaxReplicateBatchBytes)
-                            FlushBatch(batch, conn.Channel, unreliable);   // ponytail: fixed ~MTU cap (Sequenced cannot fragment); per-connection splitting if deltas ever grow
-                        batch.Add(candidate);
-                        spent += payload.Length;
+                    }
+                    else
+                    {
+                        // Fresh candidates use this tick's index-stable visibility bits — inline word, then the captured ones.
+                        var overflow = item.RelevantOverflow;
+                        int wordCount = (connections.Count + 63) / 64;
+                        for (int w = 0; w < wordCount; w++)
+                        {
+                            ulong word = w == 0 ? item.RelevantMask : overflow[item.OverflowOffset + w - 1];
+                            while (word != 0)
+                            {
+                                int bit = LowestBitIndex(word);
+                                word &= word - 1;   // clear the lowest set bit
+                                int index = (w << 6) + bit;
+                                if (index >= connections.Count) continue;   // defensive — bits are only ever set for live connections
+                                var conn = connections[index];
+                                if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001 — undeclared connections receive no replication until approval; SCN-002 — scene-held connections wait for their ready report
+                                spent += DeliverCandidate(item, entry, conn, index, unreliable);
+                            }
+                        }
                     }
                     item.ReleaseRecipients();
                     if (forceThrough && spent > 0) _deferredForcedSends++;   // count actual forced deliveries, not zero-recipient attempts
@@ -2447,6 +2488,7 @@ namespace UniNet.Core.Hosting
                 // Replace in place — FIFO position preserved; held (older) is evicted below. The index is repointed BEFORE
                 // the force-send so it can never name an evicted entry. The position lookup is the one remaining linear
                 // step and only on this rare fallback (a faulted serializer view or an all-empty rewrite).
+                OwnOverflowWords(item);   // R4/P3 — the retained candidate now mutates its words (prune/union) and outlives the arena reuse
                 _queueByKey[key] = item;
                 int position = _queue.IndexOf(held);   // reference equality — held is the queued instance itself
                 if (position >= 0) _queue[position] = item;
@@ -2455,6 +2497,7 @@ namespace UniNet.Core.Hosting
                 ForceSendHeld(held, entry, connections);
                 return;
             }
+            OwnOverflowWords(item);   // R4/P3 — same ownership transfer as the replace-in-place path above
             _queue.Add(item);
             _queueByKey[key] = item;
             item.Queued = true;
@@ -2473,28 +2516,27 @@ namespace UniNet.Core.Hosting
             // finally returns overflow bits even if a relevance hook or an intermediate batch flush throws.
             held.Queued = false;
             int spent = 0;
-            int recipientCursor = 0;
-            SpawnPose pose = default;   // R1-F10 — one spawn read per forced entry for every recipient
             try
             {
-                for (int i = 0; i < connections.Count; i++)
+                // R4/P2 — recipients only (merge walk), same index-ascending visit order as the previous full scan.
+                if (held.Recipients != null)   // defensive — every entry reaching the merge fallback has recipients stamped
                 {
-                    var conn = connections[i];
-                    if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001/SCN-002 — same receive gates as the tick send loop
-                    if (held.Recipients == null) continue;   // defensive — every entry reaching the merge fallback has recipients stamped
-                    while (recipientCursor < held.Recipients.Length && held.Recipients[recipientCursor] < conn.ConnId)
-                        recipientCursor++;
-                    if (recipientCursor >= held.Recipients.Length || held.Recipients[recipientCursor] != conn.ConnId
-                        || !held.IsRecipientIndex(recipientCursor) || !IsRelevant(entry, conn, held.NetId, ref pose))
-                        continue;
-                    var payload = conn.ConnId == entry.OwnerConnId ? held.Owner : held.Others;
-                    if (IsEmpty(payload)) continue;
-                    var batch = _batchRel[i];
-                    var candidate = new ReplicateEntry(held.NetId, held.SubId, held.MethodId, payload);
-                    if (batch.Count > 0 && batch.Bytes + candidate.WireBytes > MaxReplicateBatchBytes)
-                        FlushBatch(batch, conn.Channel, unreliable: false);   // reliable — the merge fallback must not ride the lossy stream
-                    batch.Add(candidate);
-                    spent += payload.Length;
+                    int recipientCursor = 0;
+                    int connCursor = 0;
+                    SpawnPose pose = default;   // R1-F10 — one spawn read per forced entry for every recipient
+                    while (recipientCursor < held.Recipients.Length)
+                    {
+                        int recipientIndex = recipientCursor++;
+                        if (!held.IsRecipientIndex(recipientIndex)) continue;
+                        long connId = held.Recipients[recipientIndex];
+                        while (connCursor < connections.Count && connections[connCursor].ConnId < connId) connCursor++;
+                        if (connCursor >= connections.Count) break;
+                        var conn = connections[connCursor];
+                        if (conn.ConnId != connId) continue;
+                        if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001/SCN-002 — same receive gates as the tick send loop
+                        if (!IsRelevant(entry, conn, held.NetId, ref pose)) continue;
+                        spent += DeliverCandidate(held, entry, conn, connCursor, unreliable: false);   // reliable — the merge fallback must not ride the lossy stream
+                    }
                 }
             }
             finally
@@ -2579,13 +2621,100 @@ namespace UniNet.Core.Hosting
             if (keep < _queue.Count) _queue.RemoveRange(keep, _queue.Count - keep);
         }
 
-        private ulong[] CaptureRelevanceOverflow(int connectionCount)
+        /// <summary>
+        /// R4/P3 — captures this object pass's relevance words (the bits above the inline 64) ONCE. Every sub candidate of the
+        /// object reads the same slice: the words are never mutated while a candidate is fresh (the only mutations — the bit
+        /// prune on a relevance exit and the coalescing union — touch candidates already retained past the tick, and those own a
+        /// private copy made by <see cref="OwnOverflowWords"/> before they enter the queue), so sharing cannot leak one
+        /// candidate's recipient change into a sibling. The arena is a plain reused buffer: nothing is rented, copied out, or
+        /// returned per sub-object.
+        /// </summary>
+        private void CaptureObjectOverflow(int connectionCount)
         {
-            if (connectionCount <= 64) return null;
+            _objectOverflowOffset = 0;
+            _objectOverflowWords = 0;
+            if (connectionCount <= 64) return;   // every bit fits the inline mask — no words to capture
             int words = (connectionCount - 1) / 64;
-            var bits = ArrayPool<ulong>.Shared.Rent(words);
-            Array.Copy(_relevanceOverflowScratch, bits, words);
-            return bits;
+            int start = _overflowArenaCursor;
+            if (start + words > _overflowArena.Length) GrowOverflowArena(start + words);
+            Array.Copy(_relevanceOverflowScratch, 0, _overflowArena, start, words);
+            _objectOverflowOffset = start;
+            _objectOverflowWords = words;
+            _overflowArenaCursor = start + words;
+        }
+
+        /// <summary>R4/P3 — this object pass's shared relevance words (null when every bit fits the inline mask).</summary>
+        private ulong[] ObjectOverflowWords => _objectOverflowWords == 0 ? null : _overflowArena;
+
+        /// <summary>
+        /// R4/P3 — grows the per-tick arena (doubling, so the peak size is reached in a few ticks and then never again). The
+        /// used prefix is deliberately NOT copied: every candidate created so far keeps reading the OLD array, where its slice
+        /// already lives, so the new array's prefix is never read.
+        /// </summary>
+        private void GrowOverflowArena(int needed)
+        {
+            int size = _overflowArena.Length == 0 ? Math.Max(needed, 64) : _overflowArena.Length;
+            while (size < needed) size *= 2;
+            _overflowArena = new ulong[size];
+        }
+
+        /// <summary>
+        /// R4/P3 — promotes a fresh candidate's shared arena slice to a private pooled copy. A candidate that outlives the tick
+        /// is mutated in place later (bit prune on a relevance exit, union on coalescing) and the arena is reused next tick, so
+        /// it must own its words. This is the ONLY rent site: a candidate that is sent in its own tick never touches the pool,
+        /// and the matching <see cref="DeferredDelta.ReleaseRecipients"/> return is gated on the same ownership flag.
+        /// </summary>
+        private static void OwnOverflowWords(DeferredDelta item)
+        {
+            if (item.OverflowPooled || item.RelevantOverflow == null) return;
+            int words = (item.Recipients.Length - 1) / 64;
+            var owned = ArrayPool<ulong>.Shared.Rent(words);
+            Array.Copy(item.RelevantOverflow, item.OverflowOffset, owned, 0, words);
+            item.RelevantOverflow = owned;
+            item.OverflowOffset = 0;
+            item.OverflowPooled = true;
+        }
+
+        /// <summary>
+        /// R4/P2 — appends one candidate's payload to one connection's batch (splitting on the fixed size cap) and returns the
+        /// bytes queued. Shared by the tick send loop and the FR-06 merge-fallback drain so both keep one send shape.
+        /// </summary>
+        private int DeliverCandidate(DeferredDelta item, ServerObjectEntry entry, ServerConnection conn, int connectionIndex, bool unreliable)
+        {
+            var payload = conn.ConnId == entry.OwnerConnId ? item.Owner : item.Others;
+            if (IsEmpty(payload)) return 0;
+            var batch = unreliable ? _batchSeq[connectionIndex] : _batchRel[connectionIndex];
+            var candidate = new ReplicateEntry(item.NetId, item.SubId, item.MethodId, payload);
+            if (batch.Count > 0 && batch.Bytes + candidate.WireBytes > MaxReplicateBatchBytes)
+                FlushBatch(batch, conn.Channel, unreliable);   // ponytail: fixed ~MTU cap (Sequenced cannot fragment); per-connection splitting if deltas ever grow
+            batch.Add(candidate);
+            return payload.Length;
+        }
+
+        /// <summary>
+        /// R4/P1 — index of the lowest set bit (callers loop while the word is non-zero). Branching binary search over the six
+        /// halvings: no System.Numerics/table dependency, no allocation, and it lets the fresh send path visit set bits only.
+        /// </summary>
+        private static int LowestBitIndex(ulong bits)
+        {
+            int index = 0;
+            if ((bits & 0xFFFF_FFFFUL) == 0) { index += 32; bits >>= 32; }
+            if ((bits & 0x0000_FFFFUL) == 0) { index += 16; bits >>= 16; }
+            if ((bits & 0x0000_00FFUL) == 0) { index += 8; bits >>= 8; }
+            if ((bits & 0x0000_000FUL) == 0) { index += 4; bits >>= 4; }
+            if ((bits & 0x0000_0003UL) == 0) { index += 2; bits >>= 2; }
+            if ((bits & 0x0000_0001UL) == 0) index += 1;
+            return index;
+        }
+
+        /// <summary>
+        /// R4/P1 — drops the previous tick's per-connection visibility cache. Cells are re-resolved lazily, so a connection no
+        /// object reaches this tick still never creates its visibility sets (the previous lazy lifecycle is preserved).
+        /// </summary>
+        private void ResetVisibilityCells(int connectionCount)
+        {
+            if (_visibilityCells.Length < connectionCount) _visibilityCells = new VisibilityCell[connectionCount];
+            Array.Clear(_visibilityCells, 0, connectionCount);
         }
 
         private void EnsureBatchLists(int count)
@@ -2768,8 +2897,23 @@ namespace UniNet.Core.Hosting
         /// provider ONCE per object instead of once per connection. <paramref name="pose"/> starts uncaptured and is filled by the
         /// first connection that actually needs the cull test, so an object nobody cull-tests (cull=0, no viewer, no provider)
         /// still never has its provider called. The verdict per connection is identical to the three-argument overload.
+        /// R4/P1 — single-recipient callers resolve the per-connection inputs into a call-local link, so they do exactly the two
+        /// lookups the inline code did (and only when the cull test needs them).
         /// </summary>
         private bool IsRelevant(ServerObjectEntry entry, ServerConnection conn, ulong netId, ref SpawnPose pose)
+        {
+            VisibilityLink link = default;   // unresolved — filled on the first cull test of this call
+            return IsRelevant(entry, conn, netId, ref pose, ref link);
+        }
+
+        /// <summary>
+        /// R4/P1 — the relevance decision with the per-connection inputs (viewer + grid membership) supplied by the caller, so a
+        /// visibility pass resolves them once per connection instead of once per (object × connection) pair. A link that arrives
+        /// unresolved is resolved here, which is why the single-recipient overload can share this body.
+        /// The verdict is bit-identical to the previous inline version: same hook first, same cull&gt;0 gate, same viewer fail-open,
+        /// same grid AND, same pose/distance test.
+        /// </summary>
+        private bool IsRelevant(ServerObjectEntry entry, ServerConnection conn, ulong netId, ref SpawnPose pose, ref VisibilityLink link)
         {
             if (entry.Instance is not IUniNetReplicationPolicy policy) return true;
             if (!policy.IsNetworkRelevant(conn.ConnId)) return false;
@@ -2780,17 +2924,15 @@ namespace UniNet.Core.Hosting
             // pre-filter (quantization error ≤ cellSize); their own cull distance still ANDs below.
             // The viewer lookup stays behind cull>0 — the common unculled object never touches the dictionary.
             if (cull <= 0f) return true;
-            if (!_viewerPositions.TryGetValue(conn.ConnId, out var viewer)) return true;   // no viewer — fail-open (neither grid- nor distance-culled)
-            if (_gridEnabled && !GridContains(conn.ConnId, netId)) return false;
+            if (!link.Resolved) link.Resolve(_viewerPositions, _gridRelevant, conn.ConnId);
+            if (!link.HasViewer) return true;   // no viewer — fail-open (neither grid- nor distance-culled)
+            if (_gridEnabled && (link.GridSet == null || !link.GridSet.Contains(netId))) return false;   // GridContains — no set means not in the viewer's radius
             if (!pose.Captured) SpawnPose.Capture(entry, ref pose);
             if (!pose.HasTransform) return true;   // no spawn-transform provider — the distance test cannot run (fail-open, the same type check the old inline read had)
-            float dx = pose.Px - viewer.X, dy = pose.Py - viewer.Y, dz = pose.Pz - viewer.Z;
+            float dx = pose.Px - link.Viewer.X, dy = pose.Py - link.Viewer.Y, dz = pose.Pz - link.Viewer.Z;
             if (dx * dx + dy * dy + dz * dz > cull * cull) return false;
             return true;
         }
-
-        private bool GridContains(long connId, ulong netId)
-            => _gridRelevant.TryGetValue(connId, out var set) && set.Contains(netId);
 
         /// <summary>
         /// Per-object visibility refresh — tracks per-connection relevancy changes and returns whether anything
@@ -2802,6 +2944,13 @@ namespace UniNet.Core.Hosting
         private bool UpdateVisibility(ulong netId, ServerObjectEntry entry, IReadOnlyList<ServerConnection> conns)
         {
             if (_relevanceScratch.Length < conns.Count) _relevanceScratch = new bool[conns.Count];
+            // R4/P1 — the connection's loop invariants (connId's visibility sets, viewer position, grid membership) are resolved
+            // on the first object that reaches it and then reused for every remaining object of the tick. The per-connection
+            // verdict is unchanged: the same sets are mutated in place, and the same IsRelevant inputs are read. A viewer moved
+            // by SetViewerPosition DURING this pass therefore takes effect on the NEXT tick (it used to be re-read per object — the
+            // documented, accepted trade: one dictionary probe per connection per tick instead of one per (object × connection)).
+            if (_visibilityCells.Length < conns.Count) _visibilityCells = new VisibilityCell[conns.Count];
+            var cells = _visibilityCells;
             int overflowWords = (conns.Count - 1) / 64;
             if (_relevanceOverflowScratch.Length < overflowWords) _relevanceOverflowScratch = new ulong[overflowWords];
             Array.Clear(_relevanceOverflowScratch, 0, overflowWords);
@@ -2815,19 +2964,21 @@ namespace UniNet.Core.Hosting
                     _relevanceScratch[i] = false;
                     continue;   // blocked connections neither receive re-entry baselines nor seed visibility before catch-up
                 }
-                var seen = GetVisibleSet(conn.ConnId);
-                if (IsRelevant(entry, conn, netId, ref pose))
+                ref var cell = ref cells[i];
+                cell.Seen ??= GetVisibleSet(conn.ConnId);   // P1 — created on the first object that reaches the connection, exactly as before
+                if (IsRelevant(entry, conn, netId, ref pose, ref cell.Link))
                 {
                     _relevanceScratch[i] = anyRelevant = true;
                     if (i >= 64) _relevanceOverflowScratch[i / 64 - 1] |= 1ul << (i % 64);
-                    bool everNew = GetEverVisibleSet(conn.ConnId).Add(netId);
-                    if (seen.Add(netId) && (!everNew || entry.IsDynamic))
+                    cell.EverSeen ??= GetEverVisibleSet(conn.ConnId);
+                    bool everNew = cell.EverSeen.Add(netId);
+                    if (cell.Seen.Add(netId) && (!everNew || entry.IsDynamic))
                         SendVisibilityState(conn, netId, entry);   // re-entry baseline restore · dynamic object creation
                 }
                 else
                 {
                     _relevanceScratch[i] = false;
-                    if (seen.Remove(netId)) InvalidateDeferredRecipient(netId, conn.ConnId);   // prune even while budget-starved; peers keep their queued changes
+                    if (cell.Seen.Remove(netId)) InvalidateDeferredRecipient(netId, conn.ConnId);   // prune even while budget-starved; peers keep their queued changes
                 }
             }
             return anyRelevant;
@@ -2902,6 +3053,39 @@ namespace UniNet.Core.Hosting
         }
 
         /// <summary>
+        /// R4/P1 — the per-connection inputs of the relevance test (viewer position and grid membership), resolved at most once
+        /// per connection instead of once per (object × connection) pair. Resolution stays behind the cull&gt;0 gate, so an object
+        /// that is never distance-culled still never touches the dictionaries. The lookup order is the one the inline code had:
+        /// position first (its absence fails open before the grid is consulted), then the grid set.
+        /// </summary>
+        private struct VisibilityLink
+        {
+            public bool Resolved;
+            public bool HasViewer;
+            public ViewerPosition Viewer;
+            public HashSet<ulong> GridSet;   // the connection's grid set, null when it has none (the GridContains semantics)
+
+            public void Resolve(Dictionary<long, ViewerPosition> positions, Dictionary<long, HashSet<ulong>> grids, long connId)
+            {
+                Resolved = true;
+                HasViewer = positions.TryGetValue(connId, out Viewer);
+                GridSet = grids.TryGetValue(connId, out var set) ? set : null;
+            }
+        }
+
+        /// <summary>
+        /// R4/P1 — one connection's cached visibility state for the duration of a tick: its resolved relevance inputs plus the two
+        /// per-connection visibility sets the pass adds to / prunes from. Indexed parallel to the tick's connection snapshot and
+        /// cleared at tick start; every field is resolved lazily on the first object that reaches the connection.
+        /// </summary>
+        private struct VisibilityCell
+        {
+            public VisibilityLink Link;
+            public HashSet<ulong> Seen;
+            public HashSet<ulong> EverSeen;
+        }
+
+        /// <summary>
         /// R1-F10 — an object's spawn position captured once for a whole (object × connection) relevance pass. Captured lazily by
         /// the ref-taking IsRelevant overload on the first connection that needs the cull test: the cull test is the only
         /// consumer of the pose, so only the position is carried (the message paths keep reading the full seven values through
@@ -2939,14 +3123,19 @@ namespace UniNet.Core.Hosting
             public double EnqueuedAt;
             public ulong RelevantMask;
             public long[] Recipients;   // shared sorted connIds from the enqueue tick, never later connection indexes
-            public ulong[] RelevantOverflow;   // pooled words above the inline 64 bits; owned by this candidate
+            // R4/P3 — words above the inline 64 bits. While the candidate is FRESH this is the current tick's shared arena
+            // (read-only, one capture per object — OverflowOffset names its slice); once it is retained past the tick it owns a
+            // private pooled copy (OverflowPooled, offset 0). Only an owned copy is ever returned to the pool.
+            public ulong[] RelevantOverflow;
+            public int OverflowOffset;
+            public bool OverflowPooled;
             public long Seq;
             public double SortScore;   // tick-local effective priority stamped before the sort (R1-F12)
             public bool ForceReliable;   // dormancy flush + quiescence resend — must not ride the lossy stream
 
             public bool IsRecipientIndex(int index)
                 => index < 64 ? (RelevantMask & (1ul << index)) != 0
-                    : (RelevantOverflow[index / 64 - 1] & (1ul << (index % 64))) != 0;
+                    : (RelevantOverflow[OverflowOffset + index / 64 - 1] & (1ul << (index % 64))) != 0;
 
             public bool Queued;   // only retained queue entries may keep pooled words after a tick aborts
 
@@ -2955,14 +3144,14 @@ namespace UniNet.Core.Hosting
                 if (RelevantMask != 0) return true;
                 int words = (Recipients.Length - 1) / 64;
                 for (int i = 0; i < words; i++)
-                    if (RelevantOverflow[i] != 0) return true;
+                    if (RelevantOverflow[OverflowOffset + i] != 0) return true;
                 return false;
             }
 
             public void AddRecipient(int index)
             {
                 if (index < 64) RelevantMask |= 1ul << index;
-                else RelevantOverflow[index / 64 - 1] |= 1ul << (index % 64);
+                else RelevantOverflow[OverflowOffset + index / 64 - 1] |= 1ul << (index % 64);
             }
 
             public void RemoveRecipient(long connId)
@@ -2970,15 +3159,21 @@ namespace UniNet.Core.Hosting
                 int index = Array.BinarySearch(Recipients, connId);
                 if (index < 0) return;
                 if (index < 64) RelevantMask &= ~(1ul << index);
-                else RelevantOverflow[index / 64 - 1] &= ~(1ul << (index % 64));
+                else RelevantOverflow[OverflowOffset + index / 64 - 1] &= ~(1ul << (index % 64));
             }
 
             public void ReleaseRecipients()
             {
                 Recipients = null;
-                if (RelevantOverflow == null) return;
-                ArrayPool<ulong>.Shared.Return(RelevantOverflow);
+                // R4/P3 — only a candidate-OWNED copy goes back: the shared arena is never rented, so returning it would hand the
+                // pool a live buffer (duplicate-return corruption) and zero every sibling's words.
+                if (RelevantOverflow != null && OverflowPooled)
+                {
+                    ArrayPool<ulong>.Shared.Return(RelevantOverflow);
+                    OverflowPooled = false;
+                }
                 RelevantOverflow = null;
+                OverflowOffset = 0;
             }
         }
 
