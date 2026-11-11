@@ -1805,6 +1805,8 @@ namespace UniNet.Core.Hosting
         {
             if (time < _nextGraceSweep) return;
             _nextGraceSweep = time + 0.5;
+            bool reassign = false;   // set under the lock, executed after it: owner updates serialize + send, which must not
+                                     // happen while the registry gate is held (IsOwner/GetOwner/dispatch all take it)
             lock (_gate)
             {
                 // REC-001 — prune tombstones past their original expiry (bounded memory: at most one grace window of closed tokens).
@@ -1836,9 +1838,10 @@ namespace UniNet.Core.Hosting
                         double tombstoneUntil = time + SessionGraceSeconds;
                         _closedResumeTokens[tk] = ((byte)GraceResumeResult.Expired, tombstoneUntil);   // REC-001 — a late resume for a swept session reports Expired exactly, not a retryable NotFound
                     }
-                    ReassignOwnership();
+                    reassign = true;   // R14 — never send under _gate: the sweep only collects, the reassignment runs outside
                 }
             }
+            if (reassign) ReassignOwnership();
         }
 
 
