@@ -193,6 +193,13 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 
 `ResetRejectionLogThrottleForTests` public 노출(실제 internal + InternalsVisibleTo) · `SnapshotConnections()` public 남용(디버거 창이 정당 소비) · `MalformedServerRpcDrops` conn별 접근자 부재(doc에 전역 계약 명시) · `DeferredDelta` 정렬 스코어 유실(sealed class 확인) · 펌프 예산이 배치 수신 지연을 만든다(배치 1건=액션 1건).
 
+### 라운드 5·6 (2026-11-11)
+
+- **라운드 5**: 보안 `CLEAN` · 속도 MINOR 2(overflow 무조건 캡처·`min(C,64)` mask 재구성) · 구조 MINOR 3(SKILL 드롭 계약 누락·틱 비재진입 계약 부재·architecture 소유권 계약 누락). → 코드 3건(지연 캡처·mask 누적·재진입 가드+회귀) + 문서 2건 커밋(`bb23bda`, `4875a17`).
+- **라운드 6**: 보안 `CLEAN` · 속도 MINOR 1(`_typeBudgetLeft` 4중 프로브) · 구조 MINOR 1(architecture 재진입 문장 스테일). → 둘 다 수정(`58c32c8`, 프로브 1회화 커밋). EditMode 388/389 유지.
+- **부수 개선**: 테스트 전용 내부 시임 `ClosedResumeTokenCount` 제거 — 프루닝 계약을 행동(`UnknownToken` → `SessionNotFound`)으로만 검증(내부 표면 감소, 커버리지 유지).
+- **도구 오탐 지속**: pi-lens가 신규 멤버를 "정의 없음"으로 반복 보고하나 **전체 재빌드(`dotnet build Sandbox/UniNet.Tests.EditMode.csproj -t:Rebuild`) 오류 0**으로 반증된다. 존재하는 API를 분석기 스냅숏에 맞춰 제거하지 않는다.
+
 ## 2. FIX
 
 - [ ] **F-D02** — (사전 승인 D02) `NetworkServer.AllClientsSceneLoaded`를 다른 수명주기 이벤트와 같은 구독자별 예외 격리·로그 계약으로 통일한다. 첫 구독자가 throw해도 뒤 구독자를 실행하고, `CheckSceneGate`가 finally에서 실행될 때 기존 `RunPostSceneReady`/`ClientConnected` 예외를 가리지 않게 한다. 호출자에게 전파되는 예외 의미의 변화는 feature·README·SKILL에 문서화한다.
