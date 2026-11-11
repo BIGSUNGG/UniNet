@@ -67,7 +67,8 @@ namespace UniNet.Core.Hosting
             int cmp = b.SortScore.CompareTo(a.SortScore);
             return cmp != 0 ? cmp : a.Seq.CompareTo(b.Seq);
         };
-        private bool[] _relevanceScratch = Array.Empty<bool>();
+        // R5 — the bits above the inline 64 of one visibility pass. The inline word itself is returned directly by
+        // UpdateVisibility (it accumulates it while it already decides each connection), so no scratch/rescan exists for it.
         private ulong[] _relevanceOverflowScratch = Array.Empty<ulong>();
 
         // R4/P1 — per-connection loop invariants of ONE visibility pass, indexed parallel to the tick's connection snapshot and
@@ -83,6 +84,11 @@ namespace UniNet.Core.Hosting
         private int _overflowArenaCursor;
         private int _objectOverflowOffset;
         private int _objectOverflowWords;
+
+        // R5 — re-entrancy guard of the replication tick (main thread only). The tick resets per-tick scratch and a fresh candidate
+        // reads the arena slice captured in the object pass, so a nested call from a hook/callback would silently build a wrong
+        // recipient set instead of failing. Cleared in finally, so a faulting tick never leaves the server permanently un-tickable.
+        private bool _tickActive;
 
         private long _seq;
         private long _deferredCoalesced;   // FR-06 — deferrals merged into a retained latest-full-state entry
@@ -2105,8 +2111,25 @@ namespace UniNet.Core.Hosting
         /// P3 tick — refreshes visibility (cull distance, relevancy hook), then sends delta candidates filtered by
         /// dormancy and update rate, ordered by priority (with starvation boost), within the global and per-type
         /// budgets; anything over budget is deferred to the next tick. time is a monotonic clock in seconds.
+        /// Not re-entrant: calling it from a hook/callback raised during a tick throws <see cref="InvalidOperationException"/>.
         /// </summary>
         public void TickReplication(IReadOnlyList<(ulong NetId, ServerObjectEntry Entry)> objects, double time)
+        {
+            if (_tickActive)
+                throw new InvalidOperationException("[UniNet] TickReplication은 재진입할 수 없습니다 — 훅/콜백에서 직접 호출하지 마세요(replication tick)");
+            _tickActive = true;
+            try
+            {
+                TickReplicationCore(objects, time);
+            }
+            finally
+            {
+                _tickActive = false;   // released on every exit — a throwing tick (user serializer/send fault) still ticks next frame
+            }
+        }
+
+        /// <summary>Tick body — runs only behind the <c>TickReplication</c> re-entrancy guard.</summary>
+        private void TickReplicationCore(IReadOnlyList<(ulong NetId, ServerObjectEntry Entry)> objects, double time)
         {
             var connections = SnapshotConnections();   // capture once per tick (avoids per-object copies)
             if (connections.Count == 0) return;
@@ -2127,16 +2150,16 @@ namespace UniNet.Core.Hosting
             {
                 foreach (var (netId, entry) in objects)
                 {
-                    if (!UpdateVisibility(netId, entry, connections)) continue;   // irrelevant to every connection — skip compare and send (restores the baseline on re-entry)
-                    CaptureObjectOverflow(connections.Count);   // R4/P3 — one capture for every sub candidate of this object
+                    // irrelevant to every connection — skip compare and send (restores the baseline on re-entry). The visibility
+                    // pass also returns the inline low-64 recipient word it accumulated while deciding each connection (bit i ==
+                    // connection i, exactly the min(C,64) scan it used to require afterwards).
+                    if (!UpdateVisibility(netId, entry, connections, out ulong relevantMask)) continue;
+                    // R5 — the overflow slice (Array.Copy + arena cursor advance) is only needed once this object actually yields a
+                    // candidate; every sub candidate of the object shares the same slice, so one lazy capture covers them all.
+                    bool captured = false;
 
                     // Fresh candidates reuse this tick's visibility bits; deferred candidates also check current relevancy.
                     // Higher indexes read the object pass's shared words (no per-candidate rent/copy/return).
-                    ulong relevantMask = 0;
-                    int maskCount = Math.Min(connections.Count, 64);
-                    for (int i = 0; i < maskCount; i++)
-                        if (_relevanceScratch[i]) relevantMask |= 1ul << i;
-
                     var policy = entry.Instance as IUniNetReplicationPolicy;
                     if (policy != null && policy.IsNetworkDormant) continue;   // dormant — skip delta compare (flushing dormancy sends the accumulated changes)
 
@@ -2165,6 +2188,7 @@ namespace UniNet.Core.Hosting
                             {
                                 sub.LastBaselineTime = time;
                                 sub.QuiescenceResent = true;   // this full baseline already heals a lost final delta — no extra quiescence resend for the current quiet stretch
+                                if (!captured) { CaptureObjectOverflow(connections.Count); captured = true; }   // R5 — first candidate of this object owns the capture
                                 _pending.Add(new DeferredDelta
                                 {
                                     NetId = netId,
@@ -2209,6 +2233,7 @@ namespace UniNet.Core.Hosting
                             {
                                 sub.QuiescenceResent = true;
                                 sub.LastBaselineTime = time;   // the quiescence resend IS a full baseline — the periodic interval restarts from here
+                                if (!captured) { CaptureObjectOverflow(connections.Count); captured = true; }
                                 _pending.Add(new DeferredDelta
                                 {
                                     NetId = netId,
@@ -2235,6 +2260,7 @@ namespace UniNet.Core.Hosting
                         bool flushReliable = sub.NextSendReliable;
                         sub.NextSendReliable = false;
 
+                        if (!captured) { CaptureObjectOverflow(connections.Count); captured = true; }
                         _pending.Add(new DeferredDelta
                         {
                             NetId = netId,
@@ -2941,9 +2967,12 @@ namespace UniNet.Core.Hosting
         /// object's first evaluation (the client doesn't have it) restore the baseline with a spawn/full state —
         /// preventing loss of deltas missed while irrelevant.
         /// </summary>
-        private bool UpdateVisibility(ulong netId, ServerObjectEntry entry, IReadOnlyList<ServerConnection> conns)
+        private bool UpdateVisibility(ulong netId, ServerObjectEntry entry, IReadOnlyList<ServerConnection> conns, out ulong lowMask)
         {
-            if (_relevanceScratch.Length < conns.Count) _relevanceScratch = new bool[conns.Count];
+            lowMask = 0;
+            // R5 — the inline low-64 recipient word (bit i = connection i is relevant) is accumulated below in the branch that
+            // already decides each connection, replacing the caller's min(C,64)-wide rescan of a bool scratch. Bit-identical
+            // verdict (C<64, C==64, C>64, i==63: the bit is only set where the per-connection result is relevant).
             // R4/P1 — the connection's loop invariants (connId's visibility sets, viewer position, grid membership) are resolved
             // on the first object that reaches it and then reused for every remaining object of the tick. The per-connection
             // verdict is unchanged: the same sets are mutated in place, and the same IsRelevant inputs are read. A viewer moved
@@ -2961,15 +2990,15 @@ namespace UniNet.Core.Hosting
                 var conn = conns[i];
                 if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady)
                 {
-                    _relevanceScratch[i] = false;
                     continue;   // blocked connections neither receive re-entry baselines nor seed visibility before catch-up
                 }
                 ref var cell = ref cells[i];
                 cell.Seen ??= GetVisibleSet(conn.ConnId);   // P1 — created on the first object that reaches the connection, exactly as before
                 if (IsRelevant(entry, conn, netId, ref pose, ref cell.Link))
                 {
-                    _relevanceScratch[i] = anyRelevant = true;
-                    if (i >= 64) _relevanceOverflowScratch[i / 64 - 1] |= 1ul << (i % 64);
+                    anyRelevant = true;
+                    if (i < 64) lowMask |= 1ul << i;   // the caller's inline recipient word, decided here instead of rescanned
+                    else _relevanceOverflowScratch[i / 64 - 1] |= 1ul << (i % 64);
                     cell.EverSeen ??= GetEverVisibleSet(conn.ConnId);
                     bool everNew = cell.EverSeen.Add(netId);
                     if (cell.Seen.Add(netId) && (!everNew || entry.IsDynamic))
@@ -2977,7 +3006,6 @@ namespace UniNet.Core.Hosting
                 }
                 else
                 {
-                    _relevanceScratch[i] = false;
                     if (cell.Seen.Remove(netId)) InvalidateDeferredRecipient(netId, conn.ConnId);   // prune even while budget-starved; peers keep their queued changes
                 }
             }
