@@ -337,7 +337,16 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("                MethodCallActions.Add(kv.Key, data =>");
             sb.AppendLine("                {");
             sb.AppendLine($"                    var __srv = {Env}.Server;");
-            sb.AppendLine("                    __srv?.TrafficStats.OnReceived(data.Length);   // ADR-0029");
+            // R2-F02 (audit) — a NULL frame must be dropped BEFORE the traffic counter and before every gate: the old
+            // `data.Length` dereference threw a NullReferenceException straight out of the wrapper, past the quiet-drop
+            // contract the sibling system wires already follow (data?.Length ?? 0). The drop is silently counted like any
+            // other malformed game ServerRpc and the traffic counter stays null-safe as belt and braces.
+            sb.AppendLine("                    if (data == null)   // R2-F02 - null frame: quiet drop before the counter and the gates (same contract as the system wires)");
+            sb.AppendLine("                    {");
+            sb.AppendLine("                        __srv?.ReportMalformedServerRpc(UniNetConnId);");
+            sb.AppendLine($"                        return global::System.Threading.Tasks.Task.FromResult({Empty});");
+            sb.AppendLine("                    }");
+            sb.AppendLine("                    __srv?.TrafficStats.OnReceived(data?.Length ?? 0);   // ADR-0029 (null-safe: the guard above already returned)");
             sb.AppendLine("                    if (__srv != null && !__srv.IsVersionApproved(UniNetConnId))   // CON-001 - undeclared connections get no game ServerRpc (wires 7/8/10/12/15 register separately and bypass this gate - the handshake must survive it)");
             sb.AppendLine("                    {");
             sb.AppendLine("                        __srv.ReportUnapprovedServerRpc(UniNetConnId);   // quiet drop - the global counter is the only observable");
@@ -1206,11 +1215,18 @@ namespace UniNet.CodeGenerator
             if (side == "Server")
             {
                 // S2 (audit R1-F23) — malformed game ServerRpc: quiet drop. The old catch logged a full stack trace PER PACKET,
-                // which an approved-but-malicious client could drive at will; the counter is now the only observable (same
-                // contract the pre-auth system wires already follow).
-                sb.AppendLine("            catch (global::System.Exception)   // malformed/short payload — quiet drop (S2/R1-F23): an approved client could otherwise drive one stack trace per packet; MalformedServerRpcDrops is the only observable");
+                // which an approved-but-malicious client could drive at will; the counter is now the only unconditional
+                // observable (same contract the pre-auth system wires already follow).
+                // R2-F04 (audit) — the drop is now attributed: the catch passes the EXCEPTION TYPE NAME as the cause, and the
+                // throttled decision (own sender+cause set, own 5 s window, 8192 cap, monotonic clock) allows one warning per
+                // sender+cause plus at most one global every 5 s. Operators can distinguish a developer defect (a serializer
+                // mismatch — always the same type, always the same sender) from hostile garbage (varying types, many senders)
+                // without handing an attacker a per-packet log lever. The counter still counts EVERY drop.
+                sb.AppendLine("            catch (global::System.Exception ex)   // malformed/short payload — quiet drop (S2/R1-F23) + throttled cause log (R2-F04): an approved client could otherwise drive one stack trace per packet");
                 sb.AppendLine("            {");
-                sb.AppendLine($"                {envSlot}?.ReportMalformedServerRpc(senderConnId);");
+                sb.AppendLine($"                {envSlot}?.ReportMalformedServerRpc(senderConnId);   // every drop is counted (unchanged)");
+                sb.AppendLine("                if (global::UniNet.Core.Hosting.NetworkServer.ShouldLogMalformedServerRpc(senderConnId, ex.GetType().Name))   // R2-F04 - static throttle (type-qualified: a static member cannot be reached through the instance); first drop per sender+cause, then at most one global log per 5 s");
+                sb.AppendLine("                    UnityEngine.Debug.LogWarning($\"[UniNet] ServerRpc 드롭 — malformed ({ex.GetType().Name}): connId={senderConnId}\");");
                 sb.AppendLine($"                return global::System.Threading.Tasks.Task.FromResult({Empty});");
                 sb.AppendLine("            }");
             }

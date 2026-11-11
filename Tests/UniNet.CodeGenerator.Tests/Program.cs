@@ -168,6 +168,28 @@ internal static class Program
             "S1 — the game ServerRpc payload bound is checked STRICTLY (>) BEFORE the handler (parsing) and the drop is counted"
             + " (guard=" + oversizedGuardAt + " bound=" + oversizedBoundAt + " drop=" + oversizedDropAt + " handler=" + handlerCallAt + ")");
 
+        // ── R2-F02 (commercial audit) — the shared game ServerRpc wrapper runs before EVERY gate, so it must not dereference
+        // the frame unconditionally: a null frame used to throw a NullReferenceException straight out of the wrapper, past the
+        // quiet-drop contract every sibling system wire already keeps (`data?.Length ?? 0`). Pin both halves on the EMITTED
+        // wrapper: the null-safe byte count AND a null drop that happens BEFORE the approval gate, counted like any other
+        // malformed game ServerRpc (no per-packet log, no exception).
+        int serverHubAt = generatedHub.IndexOf("class UniNetServerHub", StringComparison.Ordinal);
+        int gameWrapperAt = serverHubAt < 0 ? -1 : generatedHub.IndexOf("MethodCallActions.Add(kv.Key, data =>", serverHubAt, StringComparison.Ordinal);
+        int gameWrapperEnd = gameWrapperAt < 0 ? -1 : generatedHub.IndexOf("MethodDeliveryModes[kv.Key]", gameWrapperAt, StringComparison.Ordinal);
+        string gameWrapper = gameWrapperAt >= 0 && gameWrapperEnd > gameWrapperAt
+            ? generatedHub.Substring(gameWrapperAt, gameWrapperEnd - gameWrapperAt)
+            : string.Empty;
+        int nullGuardAt = gameWrapper.IndexOf("if (data == null)", StringComparison.Ordinal);
+        int nullDropAt = gameWrapper.IndexOf("ReportMalformedServerRpc", StringComparison.Ordinal);
+        int approveGateAt = gameWrapper.IndexOf("IsVersionApproved", StringComparison.Ordinal);
+        Check(gameWrapper.Length > 0
+              && gameWrapper.Contains("OnReceived(data?.Length ?? 0)", StringComparison.Ordinal)
+              && !gameWrapper.Contains("OnReceived(data.Length)", StringComparison.Ordinal)
+              && nullGuardAt >= 0 && nullDropAt > nullGuardAt
+              && approveGateAt >= 0 && nullGuardAt < approveGateAt && nullDropAt < approveGateAt,
+            "R2-F02 — the game ServerRpc wrapper counts frame bytes null-safely and drops a null frame BEFORE the approval gate"
+            + " (guard=" + nullGuardAt + " drop=" + nullDropAt + " gate=" + approveGateAt + " wrapper=" + gameWrapper.Length + " chars)");
+
         var gameServerHandlers = new List<(string Name, string Text)>();
         var seenReqNames = new HashSet<string>();
         foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(generatedHub, @"__Req_[A-Za-z0-9_]+\(long senderConnId"))

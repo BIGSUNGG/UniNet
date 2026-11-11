@@ -449,6 +449,32 @@ namespace UniNet.Tests
                 UniNetEnvironment.PumpMain();
             }
         }
+
+        [Test]
+        public void 예약_적체로_거부된_입장은_전용_카운터로_분리_집계된다()
+        {
+            // R2-F09 — DroppedMainActions 하나가 "상한 초과"(펌프 정체)와 "예약 적체로 인한 입장 거부"를 함께 세면
+            // "> 0 ⇒ 펌프 정체"라는 모니터링 규칙이 거짓이 된다(정상적인 연결 churn도 이 카운터를 올린다).
+            // 새 카운터는 후자만 따로 세고, DroppedMainActions의 값 계약은 그대로 유지된다.
+            UniNetEnvironment.PumpMain();
+            var server = new NetworkServer();
+            UniNetEnvironment.QueueReservedOnMain(() => { });   // 예약 적체 생성 — 이 상태에서 신규 입장은 거부된다
+            long droppedBefore = UniNetEnvironment.DroppedMainActions;
+            long rejectedBefore = UniNetEnvironment.RejectedAdmissionsOnReserve;
+            try
+            {
+                var channel = new ProbeChannel();
+                Assert.AreEqual(0, server.AttachConnection(channel), "예약 적체 중 신규 입장은 거부된다(0 반환)");
+                Assert.AreEqual(droppedBefore + 1, UniNetEnvironment.DroppedMainActions, "기존 총계는 이 원인도 함께 센다(호환 유지)");
+                Assert.AreEqual(rejectedBefore + 1, UniNetEnvironment.RejectedAdmissionsOnReserve, "예약 적체 거부만 따로 센다");
+                Assert.AreEqual(0, channel.UniNetConnId, "거부된 연결은 채널 ID를 남기지 않는다");
+                Assert.AreEqual(0, server.SnapshotConnections().Count, "거부된 연결은 등록 잔존이 없다");
+            }
+            finally
+            {
+                UniNetEnvironment.PumpMain();   // 예약 FIFO를 비워 다음 테스트로 세지 않게 한다
+            }
+        }
     }
 
     /// <summary>Engine-free replicated object — FailureMode injects WriteFull faults (1 = both views, 2 = owner view only).</summary>

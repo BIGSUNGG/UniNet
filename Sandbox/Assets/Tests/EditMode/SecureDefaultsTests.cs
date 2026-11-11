@@ -37,6 +37,41 @@ namespace UniNet.Tests
         }
 
         [Test]
+        public void 코어_직접_호스트도_옵션을_런타임에_적용한다()
+        {
+            // R2-F01 (commercial audit) — the option→runtime mapping now lives in Core (UniNetEndpointOptions.ApplyTo), so an
+            // engine-less host applies the SAME contract without going through UniNetManager/UniNet.Unity. Before R2-F01 this
+            // mapping sat in the Unity assembly, so a Core-only host silently lost the approver, the declare timeout, and both
+            // runtime bounds (the whole point of the finding). Asserted here on Core types only.
+            UniNetConnectionApprover approver = _ => Task.FromResult(true);
+            var options = new UniNetEndpointOptions
+            {
+                ConnectionApprover = approver,
+                VersionDeclareTimeoutMs = 4321,   // 0 이 아닌 값 — 기본값과 구분되어야 매핑이 실제로 일어났음이 보인다
+                ServerRpcRateLimitPerSecond = 17,
+                MaxServerRpcPayloadBytes = 4096,
+            };
+            var server = new NetworkServer();
+            options.ApplyTo(server);   // Core 전용 호출 경로 — Unity 타입이 개입하지 않는다
+
+            Assert.AreSame(approver, server.ConnectionApprover, "승인 콜백이 서버 런타임에 적용된다");
+            Assert.AreEqual(4321, server.VersionDeclareTimeoutMs, "선언 타임아웃이 적용된다");
+            Assert.AreEqual(17, server.ServerRpcRateLimitPerSecond, "게임 ServerRpc 레이트리밋이 적용된다");
+            Assert.AreEqual(4096, server.MaxServerRpcPayloadBytes, "게임 ServerRpc 페이로드 상한이 적용된다");
+            Assert.AreEqual(256, options.ToRpcEndpointOptions().MaxConnections, "연결 상한(세 번째 상한)은 전송 계층으로 그대로 전달된다");
+
+            // 기본값도 Core가 소유한다 — 옵션 없는 호스트의 런타임 값이 안전 기본값과 일치해야 한다(중복 상수 없이 한 곳에서).
+            var defaults = UniNetEndpointOptions.CreateSecureDefaults();
+            var bare = new NetworkServer();
+            defaults.ApplyTo(bare);
+            Assert.AreEqual(256, defaults.MaxConnections, "연결 상한 기본값 256");
+            Assert.AreEqual(256, defaults.ToRpcEndpointOptions().MaxConnections, "전송 계층에도 256");
+            Assert.AreEqual(256, bare.ServerRpcRateLimitPerSecond, "옵션 기본값이 런타임 기본값과 같다");
+            Assert.AreEqual(65536, bare.MaxServerRpcPayloadBytes, "옵션 기본값이 런타임 기본값과 같다");
+            Assert.AreEqual(10000, bare.VersionDeclareTimeoutMs, "선언 타임아웃 기본값 10000");
+        }
+
+        [Test]
         public void 옵션_없는_서버_시작도_안전_기본값을_적용한다()
         {
             // S1 — the option-less quick-start resolves to options carrying the secure defaults…

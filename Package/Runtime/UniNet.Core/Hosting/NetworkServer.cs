@@ -232,21 +232,25 @@ namespace UniNet.Core.Hosting
         /// Per-connection ServerRpc rate limit in calls/second (ADR-0032) — default 256, 0 = unlimited (explicit escape
         /// hatch). Secure by default (audit R1-F22): the shipped default used to be unlimited, so a documented quick-start
         /// server accepted an unbounded ServerRpc flood. The value matches
-        /// <see cref="UniNetEndpointOptions.ServerRpcRateLimitPerSecond" /> and is applied by UniNetManager.ServerAsync from
-        /// the resolved endpoint options, so an option-less start is rate limited too. Enforced in the generated dispatch
-        /// before the handler runs; over-limit calls are dropped (empty response) and counted
-        /// (<see cref="RateLimitedServerRpcDrops"/>). A generous normal-gameplay ceiling keeps floods (macros/cheats) out.
+        /// <see cref="UniNetEndpointOptions.ServerRpcRateLimitPerSecond" /> (R2-F01: both initializers read the ONE
+        /// <see cref="UniNetEndpointOptions.DefaultServerRpcRateLimitPerSecond"/> constant, so they cannot drift) and is applied
+        /// by <see cref="UniNetEndpointOptions.ApplyTo"/> from the resolved endpoint options, so an option-less start is rate
+        /// limited too. Enforced in the generated dispatch before the handler runs; over-limit calls are dropped (empty
+        /// response) and counted (<see cref="RateLimitedServerRpcDrops"/>). A generous normal-gameplay ceiling keeps floods
+        /// (macros/cheats) out.
         /// </summary>
-        public int ServerRpcRateLimitPerSecond { get; set; } = 256;
+        public int ServerRpcRateLimitPerSecond { get; set; } = UniNetEndpointOptions.DefaultServerRpcRateLimitPerSecond;
 
         /// <summary>
         /// S1 (audit R1-F22) — upper bound in bytes of a game ServerRpc payload, checked by the generated server dispatch
         /// BEFORE parsing. Default 65536; 0 or negative = unlimited (explicit escape hatch). An oversized frame is dropped quietly and
         /// counted in <see cref="OversizedServerRpcDrops"/> / <see cref="GetOversizedServerRpcDrops"/>: the bound exists so
         /// one approved client cannot hand the receive path an arbitrarily large parse (the rate limit bounds the count, not
-        /// the size, of the work). Set from UniNetEndpointOptions.MaxServerRpcPayloadBytes by UniNetManager.ServerAsync.
+        /// the size, of the work). Set from UniNetEndpointOptions.MaxServerRpcPayloadBytes by
+        /// <see cref="UniNetEndpointOptions.ApplyTo"/>; both initializers read the ONE
+        /// <see cref="UniNetEndpointOptions.DefaultMaxServerRpcPayloadBytes"/> constant (R2-F01).
         /// </summary>
-        public int MaxServerRpcPayloadBytes { get; set; } = 65536;
+        public int MaxServerRpcPayloadBytes { get; set; } = UniNetEndpointOptions.DefaultMaxServerRpcPayloadBytes;
 
         /// <summary>
         /// Pre-auth system-wire rate limit in messages/second per connection (wires 7 version declaration, 8 RTT report,
@@ -618,14 +622,16 @@ namespace UniNet.Core.Hosting
             lock (_gate) return _objects.TryGetValue(netId, out var e) ? e.OwnerConnId : 0;
         }
 
-        // Rejection-log throttling (ADR-0016) — process-wide, deliberately static (the generated dispatch is static). Two
-        // SEPARATE sender sets so ownership/gate rejections and rate-limit drops throttle independently (a shared set let a
-        // flood of one kind silence the log of the other). Both are bounded: connIds are monotonically increasing per
-        // server, so an unbounded set would grow for the life of the process.
+        // Rejection-log throttling (ADR-0016) — process-wide, deliberately static (the generated dispatch is static). One
+        // SEPARATE sender set per signal (ownership/gate rejections, rate-limit drops, malformed ServerRpc drops) so a flood of
+        // one kind cannot silence the log of another. All are bounded: connIds are monotonically increasing per server, so an
+        // unbounded set would grow for the life of the process.
         private static readonly HashSet<long> _ownershipRejectionLoggedConns = new();
         private static readonly HashSet<long> _rateLimitLoggedConns = new();
+        private static readonly HashSet<(long ConnId, string Reason)> _malformedServerRpcLoggedSenders = new();
         private static long _lastRejectionLogTicks;   // monotonic Stopwatch ticks — wall-clock jumps must not re-arm or suppress the window
         private static long _lastRateLimitLogTicks;
+        private static long _lastMalformedServerRpcLogTicks;
         private static readonly object _rejectionGate = new();   // lock for the static throttle state only — separate from the instance _gate
 
         /// <summary>Bound on each logged-sender set (see <see cref="ReportServerRpcRejection"/>). Reaching it clears the set — memory stays bounded, logging degrades to "first per sender again".</summary>
@@ -650,12 +656,34 @@ namespace UniNet.Core.Hosting
         public static bool ReportRateLimitDrop(long senderConnId)
             => ShouldLog(_rateLimitLoggedConns, ref _lastRateLimitLogTicks, senderConnId);
 
-        private static bool ShouldLog(HashSet<long> logged, ref long lastLogTicks, long senderConnId)
+        /// <summary>
+        /// R2-F04 (audit) — should a MALFORMED game ServerRpc drop be logged right now? Same throttle shape as
+        /// <see cref="ReportServerRpcRejection"/> — own sender set, own 5-second window, own 8192-sender cap, monotonic clock —
+        /// because this path must stay quiet under attack: an approved-but-malicious client can drive one parse failure per
+        /// packet. It closes the observability gap that a single global counter left open (a developer defect and attack
+        /// traffic were one signal): the CAUSE (<paramref name="reason"/>, the exception type name the generated dispatch
+        /// passes from its parse catch) is part of the sender key, so a serialization mismatch (say
+        /// <c>InvalidDataException</c>) and hostile garbage (<c>IndexOutOfRangeException</c>/<c>ArgumentException</c>) each get
+        /// their own first log per sender instead of one silencing the other. Core keeps its no-logging contract — this only
+        /// decides; the generated call site writes the warning when this returns true (first drop per sender+cause, then at
+        /// most one global log per 5 seconds). The counters are unaffected: <see cref="ReportMalformedServerRpc"/> still counts
+        /// EVERY drop.
+        /// </summary>
+        public static bool ShouldLogMalformedServerRpc(long senderConnId, string? reason)
+            => ShouldLog(_malformedServerRpcLoggedSenders, ref _lastMalformedServerRpcLogTicks, (senderConnId, reason ?? string.Empty));
+
+        /// <summary>
+        /// Shared throttle core (ADR-0016): bounded sender set, first hit per key, then at most one log per 5-second window.
+        /// Generic over the key so each signal keeps its OWN set/window (ownership rejection, rate-limit drop, malformed
+        /// ServerRpc) and none of them can silence another — the audit history: a shared set made one kind of attack hide
+        /// the other's log.
+        /// </summary>
+        private static bool ShouldLog<TKey>(HashSet<TKey> logged, ref long lastLogTicks, TKey key) where TKey : notnull
         {
             lock (_rejectionGate)
             {
                 if (logged.Count >= RejectionLogSenderCap) logged.Clear();   // bounded memory — reaching the cap restarts per-sender logging
-                if (!logged.Add(senderConnId)) return false;   // already logged this sender
+                if (!logged.Add(key)) return false;   // already logged this sender (for this cause)
                 long now = System.Diagnostics.Stopwatch.GetTimestamp();
                 long window = (long)(System.Diagnostics.Stopwatch.Frequency * 5.0);   // 5-second log window
                 if (lastLogTicks != 0 && now - lastLogTicks < window) return false;
@@ -664,7 +692,7 @@ namespace UniNet.Core.Hosting
             }
         }
 
-        /// <summary>Test hook — rewinds both rejection-log windows so the 5-second rollover can be exercised without a sleep (internal test-only style, same as the reset hook).</summary>
+        /// <summary>Test hook — rewinds every rejection-log window (ownership, rate limit, malformed) so the 5-second rollover can be exercised without a sleep (internal test-only style, same as the reset hook).</summary>
         internal static void AgeRejectionLogThrottleForTests(double seconds)
         {
             long delta = (long)(System.Diagnostics.Stopwatch.Frequency * seconds);
@@ -672,11 +700,12 @@ namespace UniNet.Core.Hosting
             {
                 if (_lastRejectionLogTicks != 0) _lastRejectionLogTicks -= delta;
                 if (_lastRateLimitLogTicks != 0) _lastRateLimitLogTicks -= delta;
+                if (_lastMalformedServerRpcLogTicks != 0) _lastMalformedServerRpcLogTicks -= delta;
             }
         }
 
         /// <summary>
-        /// Resets the rejection-log throttle (both sender sets and both windows). Test hook — the editor can run the
+        /// Resets the rejection-log throttle (every sender set and every window). Test hook — the editor can run the
         /// EditMode and PlayMode suites in one domain (Enter Play Mode domain reload disabled), leaking static throttle
         /// state across suites and silently suppressing the expected rejection log. Batch runs (separate processes) never
         /// need this.
@@ -687,8 +716,10 @@ namespace UniNet.Core.Hosting
             {
                 _ownershipRejectionLoggedConns.Clear();
                 _rateLimitLoggedConns.Clear();
+                _malformedServerRpcLoggedSenders.Clear();
                 _lastRejectionLogTicks = 0;
                 _lastRateLimitLogTicks = 0;
+                _lastMalformedServerRpcLogTicks = 0;
             }
         }
 
@@ -1084,9 +1115,10 @@ namespace UniNet.Core.Hosting
         /// <see cref="ConnectionApprover"/> — without the callback's approval (CON-001/CON-002: the total budget for the
         /// whole declaration+approval flow), in milliseconds. Default 10000; 0 disables the sweep (held connections stay —
         /// still no game data). Applies while version checking is active (non-empty ExpectedProtocolVersion) or an approver
-        /// is set. Set from UniNetEndpointOptions.VersionDeclareTimeoutMs by UniNetManager.ServerAsync.
+        /// is set. Set from UniNetEndpointOptions.VersionDeclareTimeoutMs by <see cref="UniNetEndpointOptions.ApplyTo"/>
+        /// (both initializers read the ONE <see cref="UniNetEndpointOptions.DefaultVersionDeclareTimeoutMs"/> constant, R2-F01).
         /// </summary>
-        public int VersionDeclareTimeoutMs { get; set; } = 10000;
+        public int VersionDeclareTimeoutMs { get; set; } = UniNetEndpointOptions.DefaultVersionDeclareTimeoutMs;
 
         /// <summary>
         /// Kicks connections that are still unapproved within VersionDeclareTimeoutMs — VersionMismatch notice then close,
@@ -1163,13 +1195,37 @@ namespace UniNet.Core.Hosting
         /// drive one log per oversized packet): <see cref="OversizedServerRpcDrops"/> and the per-connection
         /// <see cref="GetOversizedServerRpcDrops"/> are the ONLY observables. Its own counter/dictionary — deliberately not
         /// shared with the rate-limit drops or the rejection-log throttle, so each signal stays readable on its own.
+        /// R2-F03 (audit) — the per-connection entry is removed by the MAIN-thread detach cleanup while this runs on the
+        /// DISPATCH thread, so per-connection state is only recorded for a connection that is still live, and the liveness is
+        /// re-checked AFTER the insert: a packet racing the cleanup either skips the insert or removes what it just inserted,
+        /// instead of resurrecting an entry for a dead connId that GetOrAdd would then keep for the life of the server
+        /// (connIds are never reused). The GLOBAL counter above is unconditional and stays exact — only the per-connection
+        /// breakdown is skipped for departed connections.
         /// Runtime enforcement point — not intended for direct game calls.
         /// </summary>
         public void ReportOversizedServerRpc(long connId)
         {
             System.Threading.Interlocked.Increment(ref _oversizedServerRpcDrops);
+            if (IsConnectionGone(connId)) return;   // R2-F03 — already detached/rolled back: never re-insert its per-connection state
             var c = _oversizedRpcDropsByConn.GetOrAdd(connId, static _ => new RpcDropCounter());
             lock (c) c.Drops++;
+            if (IsConnectionGone(connId))
+                _oversizedRpcDropsByConn.TryRemove(connId, out _);   // R2-F03 — the cleanup ran first: withdraw our own insert
+        }
+
+        /// <summary>
+        /// R2-F03 — whether a connId's per-connection diagnostic state must no longer be created: a connection this server
+        /// already issued and that is now detached or rolled back. connIds are monotonically increasing and never reused, so
+        /// "issued but absent from the live index" is terminal. Never-issued ids (synthetic ids used by diagnostics/tests)
+        /// are NOT gone — they keep the legacy accounting, which is why this is not a plain <c>_connById</c> miss check.
+        /// Liveness here is the same unsynchronized <c>Disconnected</c> read the other dispatch hot paths use (wire 7/8): a
+        /// stale <c>false</c> can only mean the detach has not published yet — and the post-insert re-check in
+        /// <see cref="ReportOversizedServerRpc"/> withdraws the entry in that case.
+        /// </summary>
+        private bool IsConnectionGone(long connId)
+        {
+            if (_connById.TryGetValue(connId, out var live)) return live.Disconnected;
+            return connId < System.Threading.Interlocked.Read(ref _nextConnId);   // inside the issued range but no longer indexed → detached/rolled back
         }
 
         /// <summary>Total game ServerRpc calls dropped for exceeding <see cref="MaxServerRpcPayloadBytes"/> (all connections, since server start).</summary>
@@ -1183,12 +1239,13 @@ namespace UniNet.Core.Hosting
         }
 
         /// <summary>
-        /// S2 (audit R1-F23) — records one game ServerRpc dropped as malformed (short/truncated frame, forged length prefix,
-        /// or unconsumed trailing bytes), called by the generated server dispatch from its parse catch. Quiet by design: the
-        /// old behavior logged a full stack trace PER PACKET, which an approved-but-malicious client could drive at will, so
-        /// <see cref="MalformedServerRpcDrops"/> is the ONLY observable for the drop. Deliberately separate from the
-        /// ownership-rejection / rate-limit log throttles (<see cref="ReportServerRpcRejection"/>, <see cref="ReportRateLimitDrop"/>)
-        /// — this path keeps no sender set and no time window at all, and never consumes theirs (purpose separation).
+        /// S2 (audit R1-F23) / R2-F04 — records one game ServerRpc dropped as malformed (short/truncated frame, forged length
+        /// prefix, or unconsumed trailing bytes), called by the generated server dispatch from its parse catch. Quiet by design:
+        /// the old behavior logged a full stack trace PER PACKET, which an approved-but-malicious client could drive at will, so
+        /// this counter counts EVERY drop and never logs. The per-cause observability added by R2-F04 is a separate decision —
+        /// <see cref="ShouldLogMalformedServerRpc"/> — with its own sender+cause set and its own 5-second window
+        /// (deliberately NOT shared with <see cref="ReportServerRpcRejection"/> or <see cref="ReportRateLimitDrop"/>: a shared set
+        /// made one kind of attack silence the other's log).
         /// <c>connId</c> (kept for call-site symmetry, ignored here) identifies the sender (same shape as
         /// <see cref="ReportUnapprovedServerRpc"/>); this drop is counted globally, since the malformed signal is diagnostic
         /// rather than per-attacker accounting.
@@ -1196,7 +1253,7 @@ namespace UniNet.Core.Hosting
         /// </summary>
         public void ReportMalformedServerRpc(long _) => System.Threading.Interlocked.Increment(ref _malformedServerRpcDrops);   // parameter kept for call-site symmetry; the count is global by contract
 
-        /// <summary>Total game ServerRpc calls dropped as malformed/unparsable (all connections, since server start) — the only observable for those quiet drops.</summary>
+        /// <summary>Total game ServerRpc calls dropped as malformed/unparsable (all connections, since server start) — exact for every drop; the throttled log decision is <see cref="ShouldLogMalformedServerRpc"/>.</summary>
         public long MalformedServerRpcDrops => System.Threading.Interlocked.Read(ref _malformedServerRpcDrops);
 
         /// <summary>

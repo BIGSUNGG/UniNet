@@ -23,6 +23,7 @@ namespace UniNet.Core.Hosting
         // so under enqueue races the cap is approximate (a safety bound, not an exact invariant); the drain path is exact.
         private static long _mainQueueDepth;
         private static long _droppedMainActions;
+        private static long _rejectedAdmissionsOnReserve;
         private static long _droppedReplicateEntries;
         private static long _reservedCleanupEnqueued;
         private static long _reservedCleanupDrained;
@@ -51,6 +52,9 @@ namespace UniNet.Core.Hosting
         /// growth. Read once per call, so a callback changing it takes effect on the NEXT call. <c>0</c> (or negative) =
         /// unlimited — the pre-F13 full drain. Reserved cleanup (<see cref="QueueReservedOnMain"/>) is never budgeted:
         /// disconnect/ownership cleanup must not be deferred by game work.
+        /// NOTE (R2-F08): 0 means UNLIMITED <b>here</b>, while 0 in <see cref="MainQueueCapacity"/> means the exact opposite
+        /// (nothing may be enqueued at all). The two knobs sit next to each other on purpose — one bounds work per frame, the
+        /// other bounds queue growth — so read the right doc before setting either to 0.
         /// </summary>
         public static int MainPumpActionBudget { get; set; } = DefaultMainPumpActionBudget;
 
@@ -61,11 +65,30 @@ namespace UniNet.Core.Hosting
         /// bound. An action enqueued past the cap is DROPPED but never silently: <see cref="LogFault"/> fires and
         /// <see cref="DroppedMainActions"/> counts it (throwing instead would kill network dispatch threads — the least
         /// destructive explicit failure). Default <see cref="DefaultMainQueueCapacity"/> (≈ a few MB of delegates worst case).
+        /// R2-F08 (audit) — <b>0 or negative = EVERY normal enqueue is rejected</b> (the pump is effectively disabled: the
+        /// queue can never accept work, so dispatch is refused and <see cref="DroppedMainActions"/> grows). That is the
+        /// OPPOSITE of <see cref="MainPumpActionBudget"/>, where 0 = unlimited. There is no "unlimited queue" setting: the
+        /// point of the knob is to keep a starved main thread's queue finite. The reserved cleanup FIFO
+        /// (<see cref="QueueReservedOnMain"/>) is NOT governed by this cap, so disconnects of already-admitted connections
+        /// still clean up even at 0.
         /// </summary>
         public static int MainQueueCapacity { get; set; } = DefaultMainQueueCapacity;
 
-        /// <summary>FR-06 — cumulative actions dropped because the main queue was at capacity (explicit overflow observability).</summary>
+        /// <summary>
+        /// FR-06 / R2-F09 — cumulative main-thread actions rejected on the MAIN QUEUE, summed over TWO causes: the queue sat
+        /// at <see cref="MainQueueCapacity"/> (pump not keeping up — fault-logged), or a NEW connection admission was refused
+        /// because reserved disconnect cleanup was still waiting. The value keeps its pre-R2-F09 meaning as this total, so
+        /// existing "&gt; 0 ⇒ 펌프 정체" dashboards keep their numbers; use <see cref="RejectedAdmissionsOnReserve"/> to tell the
+        /// two causes apart (it is the admission-backlog subset — the cause that does NOT indicate a stalled pump).
+        /// </summary>
         public static long DroppedMainActions => Interlocked.Read(ref _droppedMainActions);
+
+        /// <summary>
+        /// R2-F09 — cumulative NEW connection admissions refused because the reserved cleanup FIFO was still non-empty
+        /// (<see cref="TryQueueConnectionOnMain"/>). A subset of <see cref="DroppedMainActions"/>, counted separately so a
+        /// backlog of disconnects (cleanup history) is not misread as a stalled pump.
+        /// </summary>
+        public static long RejectedAdmissionsOnReserve => Interlocked.Read(ref _rejectedAdmissionsOnReserve);
 
         /// <summary>F12 — cumulative one-shot connection cleanups admitted to the reserved FIFO (see <see cref="QueueReservedOnMain"/>).</summary>
         public static long ReservedCleanupCount => Interlocked.Read(ref _reservedCleanupEnqueued);
@@ -207,12 +230,16 @@ namespace UniNet.Core.Hosting
 
         /// <summary>Schedules connection admission only if normal capacity is available AND no reserved cleanup is waiting.
         /// The server serializes this check with its detach enqueue under the connection registry gate. Once reserve
-        /// work exists, new arrivals cannot replenish the admitted cohort until the reserve drains.</summary>
+        /// work exists, new arrivals cannot replenish the admitted cohort until the reserve drains. R2-F09 — a rejection
+        /// from the reserve branch is counted twice on purpose: into <see cref="DroppedMainActions"/> (the historical total,
+        /// unchanged) and into <see cref="RejectedAdmissionsOnReserve"/> (the admission-backlog subset, distinct from a
+        /// capacity overflow).</summary>
         internal static bool TryQueueConnectionOnMain(Action action)
         {
             if (!ReservedMainQueue.IsEmpty)
             {
                 Interlocked.Increment(ref _droppedMainActions);
+                Interlocked.Increment(ref _rejectedAdmissionsOnReserve);   // R2-F09 — the admission-backlog subset, so this cause is not mistaken for a stalled pump
                 return false;   // AttachConnection returns 0 and closes the transport; rejection is caller-visible
             }
             return TryQueueOnMain(action);

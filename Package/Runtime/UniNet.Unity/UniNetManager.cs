@@ -83,39 +83,39 @@ namespace UniNet.Unity
         }
 
         /// <summary>
-        /// S1 (audit R1-F22) — the endpoint options a server start actually runs with. Null (the no-options quick-start, and
-        /// the HostAsync(port) path) becomes a fresh <see cref="UniNetEndpointOptions"/>, whose defaults are the secure ones
-        /// (connection cap 256, game ServerRpc rate limit 256/s, game ServerRpc payload bound 65536 bytes). A caller-supplied
-        /// instance is returned UNCHANGED — an explicit 0 stays 0, i.e. the documented unlimited escape hatch keeps working.
+        /// S1 (audit R1-F22) / R2-F01 — the endpoint options a server start actually runs with. Null (the no-options quick-start, and
+        /// the HostAsync(port) path) becomes a fresh secured-defaults instance (<see cref="UniNetEndpointOptions.CreateSecureDefaults"/>,
+        /// owned by Core), whose defaults are the secure ones (connection cap 256, game ServerRpc rate limit 256/s, game
+        /// ServerRpc payload bound 65536 bytes). A caller-supplied instance is returned UNCHANGED — an explicit 0 stays 0, i.e. the
+        /// documented unlimited escape hatch keeps working.
         /// </summary>
         internal static UniNetEndpointOptions ResolveServerOptions(UniNetEndpointOptions options)
-            => options ?? new UniNetEndpointOptions();
+            => options ?? UniNetEndpointOptions.CreateSecureDefaults();
 
         /// <summary>
-        /// S1 (audit R1-F22) — pushes the resolved options onto the server runtime. Split out of <see cref="ServerAsync"/> so
-        /// the option↔runtime mapping is observable without binding a socket (the EditMode suite asserts exactly this): every
-        /// bound the options carry must reach the instance that enforces it, otherwise the secure defaults stop at the options
-        /// object and an option-less start is still wide open.
+        /// S1 (audit R1-F22) / R2-F01 — pushes the resolved options onto the server runtime. Delegates to
+        /// <see cref="UniNetEndpointOptions.ApplyTo"/>: the option↔runtime mapping is a Core concern (both types are Core types)
+        /// and used to live HERE, which left Core-only hosts without the approver, declare timeout, rate limit, and payload
+        /// bound, and forced a Unity-assembly edit for every new server option. Split out of <see cref="ServerAsync"/> so the
+        /// mapping is observable without binding a socket (the EditMode suite asserts exactly this): every bound the options
+        /// carry must reach the instance that enforces it, otherwise the secure defaults stop at the options object and an
+        /// option-less start is still wide open.
         /// </summary>
         internal static void ApplyServerOptions(NetworkServer server, UniNetEndpointOptions resolved)
-        {
-            server.ExpectedProtocolVersion = resolved.ProtocolVersion ?? UniNet.Core.UniNetInfo.Version;   // ADR-0028 — handshake expectation
-            server.VersionDeclareTimeoutMs = resolved.VersionDeclareTimeoutMs;   // CON-001 — undeclared-connection kick timeout (0 = hold indefinitely)
-            server.ConnectionApprover = resolved.ConnectionApprover;   // CON-002 — game approval gate (null = CON-001 behavior)
-            server.ServerRpcRateLimitPerSecond = resolved.ServerRpcRateLimitPerSecond;   // ADR-0032 / S1 — option default and runtime default agree (256)
-            server.MaxServerRpcPayloadBytes = resolved.MaxServerRpcPayloadBytes;   // S1 — pre-parse game ServerRpc payload bound
-        }
+            => resolved.ApplyTo(server);
 
         /// <summary>
-        /// S1 (audit R1-F22) — one warning per server start when the game-credential path (CON-002
+        /// S1 (audit R1-F22) / R2-F01 — one warning per server start when the game-credential path (CON-002
         /// <see cref="UniNetEndpointOptions.ConnectionApprover"/>) runs over PLAINTEXT transport (no
         /// <see cref="UniNetEndpointOptions.ServerCertificate"/>, i.e. no DTLS). Not a fault — encryption is a deployment
         /// decision (ADR-0047) — but it is the combination that silently ships credentials in the clear, so it is reported
         /// through <see cref="UniNetEnvironment.LogWarning"/> once at start (never per connection, never per packet).
+        /// The qualification itself is <see cref="UniNetEndpointOptions.HasUnencryptedCredentialPath"/> (Core); only the engine
+        /// sink stays here, because Core must not reference UnityEngine.
         /// </summary>
         internal static void WarnIfUnencryptedCredentialPath(UniNetEndpointOptions resolved)
         {
-            if (resolved == null || resolved.ServerCertificate != null || resolved.ConnectionApprover == null) return;
+            if (resolved == null || !resolved.HasUnencryptedCredentialPath) return;
             UniNetEnvironment.LogWarning(
                 "[UniNet] 서버가 자격증명 승인 경로(ConnectionApprover)를 평문으로 시작합니다 — ServerCertificate(DTLS)를 설정하지 않으면 클라이언트 자격증명이 암호화되지 않습니다 (ADR-0047).");
         }
