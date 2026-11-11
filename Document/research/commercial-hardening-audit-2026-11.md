@@ -250,6 +250,14 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 
 라운드 11 후: EditMode **388/389**(기존 `[Ignore]` 1), 빌드 오류 0.
 
+### 라운드 12 (2026-11-11)
+
+| 관점 | 판정 | 신규·처리 |
+| --- | --- | --- |
+| 보안 | **CLEAN** | 0 (원격 유래 문자열 로그 경로 위생·스로틀 일관 확인) |
+| 속도 | **CLEAN** | 0 |
+| 구조 | 실질 1 | **수정**: SKILL에서 두 불릿이 한 줄로 병합돼 헤딩이 소실되고 wire-15 단락이 주어를 잃음 → 불릿 분리 + `Voluntary leave (REC-002)` 헤딩 복원 |
+
 ## 2. FIX
 
 - [ ] **F-D02** — (사전 승인 D02) `NetworkServer.AllClientsSceneLoaded`를 다른 수명주기 이벤트와 같은 구독자별 예외 격리·로그 계약으로 통일한다. 첫 구독자가 throw해도 뒤 구독자를 실행하고, `CheckSceneGate`가 finally에서 실행될 때 기존 `RunPostSceneReady`/`ClientConnected` 예외를 가리지 않게 한다. 호출자에게 전파되는 예외 의미의 변화는 feature·README·SKILL에 문서화한다.
