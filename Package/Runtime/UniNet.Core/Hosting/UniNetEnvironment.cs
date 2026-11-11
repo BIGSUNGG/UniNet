@@ -156,6 +156,30 @@ namespace UniNet.Core.Hosting
             }
         }
 
+        private static long _lastMalformedMoveEnvelopeLogTicks;
+        private static long _malformedMoveEnvelopeDrops;
+
+        /// <summary>Total move-input ENVELOPES dropped because they failed to parse (epoch/length prefix), all connections.</summary>
+        public static long MalformedMoveEnvelopeDrops => System.Threading.Interlocked.Read(ref _malformedMoveEnvelopeDrops);
+
+        /// <summary>
+        /// Records one malformed move envelope and reports whether the fault should be logged now — first drop plus one per
+        /// 5 s (monotonic clock). Kept separate from <see cref="ReportMalformedMoveInput"/> so an envelope-level cheat probe
+        /// and a payload-level serializer fault stay distinguishable, and neither can log per packet.
+        /// </summary>
+        public static bool ReportMalformedMoveEnvelope()
+        {
+            System.Threading.Interlocked.Increment(ref _malformedMoveEnvelopeDrops);
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long window = (long)(System.Diagnostics.Stopwatch.Frequency * QueueDropLogWindowSeconds);
+            while (true)
+            {
+                long last = System.Threading.Interlocked.Read(ref _lastMalformedMoveEnvelopeLogTicks);
+                if (last != 0 && now - last < window) return false;
+                if (System.Threading.Interlocked.CompareExchange(ref _lastMalformedMoveEnvelopeLogTicks, now, last) == last) return true;
+            }
+        }
+
         /// <summary>This process's server runtime (set when the server/host starts).</summary>
         public static NetworkServer Server { get; private set; }
 

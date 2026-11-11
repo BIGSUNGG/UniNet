@@ -638,7 +638,11 @@ namespace UniNet.Unity
             }
             catch (Exception ex)
             {
-                UniNetEnvironment.LogFault(ex);   // malformed envelope — dropped, observable (same containment contract as AdoptInput)
+                // Malformed envelope — dropped, observable. Validate() only bounds the TOTAL length, so an approved client can
+                // forge the inner length prefix and reach this catch per input; a stack trace per packet would be a remote
+                // flooding lever, so the fault log is throttled (first + one per 5 s) and counted (own counter vs. payload faults).
+                if (UniNetEnvironment.ReportMalformedMoveEnvelope())
+                    UniNetEnvironment.LogFault(ex);
                 return;
             }
             if (epoch != _moveEpoch)
