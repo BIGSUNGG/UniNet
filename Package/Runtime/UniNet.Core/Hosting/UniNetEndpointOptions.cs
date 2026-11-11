@@ -11,8 +11,9 @@ namespace UniNet.Core.Hosting
     /// Defaults are SECURE by default (audit R1-F22): a connection cap (256), a game ServerRpc rate limit (256/s), and a
     /// game ServerRpc payload bound (65536 bytes) are all active when the caller sets nothing. Every bound keeps 0 as the
     /// explicit escape hatch (unlimited), so the previous fully-open behavior stays reachable in one assignment.
-    /// Server-side settings reach the runtime through <see cref="ApplyTo"/> (R2-F01) — the single option→runtime mapping,
-    /// available to engine-less Core hosts too; <see cref="CreateSecureDefaults"/> is the null-option fallback.
+    /// Server-side settings reach the runtime through <see cref="NetworkServer.ApplyOptions"/> (R2-F01/R3-F09) — the single
+    /// option→runtime mapping, available to engine-less Core hosts too (<see cref="ApplyTo"/> is a thin delegate kept for
+    /// existing callers); <see cref="CreateSecureDefaults"/> is the null-option fallback.
     /// </summary>
     public sealed class UniNetEndpointOptions
     {
@@ -134,22 +135,20 @@ namespace UniNet.Core.Hosting
         public static UniNetEndpointOptions CreateSecureDefaults() => new();
 
         /// <summary>
-        /// R2-F01 (audit) — pushes these options onto a server runtime. This is the ONLY option→runtime mapping and it
-        /// lives in Core because both types are Core types: previously it sat in <c>UniNet.Unity</c> (UniNetManager), which
-        /// meant a Core host never received the approver, the declare timeout, the rate limit, or the payload bounds, and
-        /// every new server option forced an edit in the Unity assembly. Every runtime field the options carry is applied
-        /// here — a new option needs a branch HERE only.
+        /// R2-F01 (audit) / R3-F09 — pushes these options onto a server runtime. The mapping itself now lives on the SERVER
+        /// (<see cref="NetworkServer.ApplyOptions"/>) so the dependency points one way only (server → options): the option DTO no
+        /// longer reaches into a server's state, and a new server option needs a branch in ONE place. This method stays as a thin
+        /// delegate for existing callers (<c>UniNetManager</c> calls the server method directly).
+        /// The mapping lives in Core because both types are Core types: previously it sat in <c>UniNet.Unity</c> (UniNetManager),
+        /// which meant a Core host never received the approver, the declare timeout, the rate limit, or the payload bounds, and
+        /// every new server option forced an edit in the Unity assembly.
         /// <see cref="MaxConnections"/> is deliberately absent: it is enforced by the transport, which receives it through
         /// <see cref="ToRpcEndpointOptions"/>.
         /// </summary>
         public void ApplyTo(NetworkServer server)
         {
             if (server == null) throw new ArgumentNullException(nameof(server));
-            server.ExpectedProtocolVersion = ProtocolVersion ?? UniNetInfo.Version;   // ADR-0028 — handshake expectation
-            server.VersionDeclareTimeoutMs = VersionDeclareTimeoutMs;   // CON-001 — undeclared-connection kick timeout (0 = hold indefinitely)
-            server.ConnectionApprover = ConnectionApprover;   // CON-002 — game approval gate (null = CON-001 behavior)
-            server.ServerRpcRateLimitPerSecond = ServerRpcRateLimitPerSecond;   // ADR-0032 / S1 — option default and runtime default agree (256)
-            server.MaxServerRpcPayloadBytes = MaxServerRpcPayloadBytes;   // S1 — pre-parse game ServerRpc payload bound
+            server.ApplyOptions(this);   // R3-F09 — the server owns the option→runtime mapping
         }
 
         /// <summary>Converts these options to DRPC endpoint options.</summary>

@@ -182,22 +182,23 @@ namespace UniNet.Tests
             Assert.AreEqual(0, server.MalformedServerRpcDrops, "초기 malformed 카운터");
 
             for (int i = 0; i < 50; i++)
-                server.ReportMalformedServerRpc(42);   // 패킷당 스택트레이스 로그 없이 카운터로만 집계된다
-            server.ReportMalformedServerRpc(43);
+                server.ReportMalformedServerRpc(42, "InvalidDataException");   // 패킷당 스택트레이스 로그 없이 카운터로 집계된다(R3-F07 — 판정과 집계는 한 호출)
+            server.ReportMalformedServerRpc(43, "NullFrame");
 
             Assert.AreEqual(51, server.MalformedServerRpcDrops, "malformed 드롭 누적");
             Assert.AreEqual(0, other.MalformedServerRpcDrops, "다른 서버 인스턴스에는 집계되지 않는다");
 
-            // Purpose separation — the malformed path keeps NO sender set and NO time window of its own, and must never
+            // Purpose separation — the malformed path keeps its OWN sender+cause set and its OWN time window, and must never
             // consume the ownership-rejection throttle (a shared set made one kind of attack silence the other's log).
             NetworkServer.ResetRejectionLogThrottleForTests();
             for (int i = 0; i < 10; i++)
-                server.ReportMalformedServerRpc(42);
+                server.ReportMalformedServerRpc(42, "InvalidDataException");
             Assert.IsTrue(NetworkServer.ReportServerRpcRejection(42),
                 "malformed 드롭은 소유권 거부 로그 스로틀(집합/창)을 소모하지 않는다 — 첫 거부는 여전히 로그된다");
             Assert.IsFalse(NetworkServer.ReportServerRpcRejection(42), "같은 발신자의 재거부는 기존 창 규칙대로 억제된다");
         }
 
+        
         [Test]
         public void 자격증명_평문_경로는_서버_시작_시_경고를_한_번_남긴다()
         {

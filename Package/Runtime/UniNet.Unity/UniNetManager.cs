@@ -93,16 +93,16 @@ namespace UniNet.Unity
             => options ?? UniNetEndpointOptions.CreateSecureDefaults();
 
         /// <summary>
-        /// S1 (audit R1-F22) / R2-F01 — pushes the resolved options onto the server runtime. Delegates to
-        /// <see cref="UniNetEndpointOptions.ApplyTo"/>: the option↔runtime mapping is a Core concern (both types are Core types)
-        /// and used to live HERE, which left Core-only hosts without the approver, declare timeout, rate limit, and payload
-        /// bound, and forced a Unity-assembly edit for every new server option. Split out of <see cref="ServerAsync"/> so the
-        /// mapping is observable without binding a socket (the EditMode suite asserts exactly this): every bound the options
-        /// carry must reach the instance that enforces it, otherwise the secure defaults stop at the options object and an
-        /// option-less start is still wide open.
+        /// S1 (audit R1-F22) / R2-F01 / R3-F09 — pushes the resolved options onto the server runtime. Delegates to
+        /// <see cref="NetworkServer.ApplyOptions"/>: the option↔runtime mapping is a Core concern (both types are Core types), it
+        /// points server → options only, and it used to live HERE, which left Core-only hosts without the approver, declare
+        /// timeout, rate limit, and payload bound, and forced a Unity-assembly edit for every new server option. Split out of
+        /// <see cref="ServerAsync"/> so the mapping is observable without binding a socket (the EditMode suite asserts exactly
+        /// this): every bound the options carry must reach the instance that enforces it, otherwise the secure defaults stop at
+        /// the options object and an option-less start is still wide open.
         /// </summary>
         internal static void ApplyServerOptions(NetworkServer server, UniNetEndpointOptions resolved)
-            => resolved.ApplyTo(server);
+            => server.ApplyOptions(resolved);
 
         /// <summary>
         /// S1 (audit R1-F22) / R2-F01 — one warning per server start when the game-credential path (CON-002

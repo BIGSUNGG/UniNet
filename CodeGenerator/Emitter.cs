@@ -339,11 +339,16 @@ namespace UniNet.CodeGenerator
             sb.AppendLine($"                    var __srv = {Env}.Server;");
             // R2-F02 (audit) — a NULL frame must be dropped BEFORE the traffic counter and before every gate: the old
             // `data.Length` dereference threw a NullReferenceException straight out of the wrapper, past the quiet-drop
-            // contract the sibling system wires already follow (data?.Length ?? 0). The drop is silently counted like any
-            // other malformed game ServerRpc and the traffic counter stays null-safe as belt and braces.
+            // contract the sibling system wires already follow (data?.Length ?? 0). The drop is counted like any other
+            // malformed game ServerRpc and the traffic counter stays null-safe as belt and braces.
+            // R3-F07 (audit) — the drop goes through the SAME single call as every other malformed path
+            // (ReportMalformedServerRpc: count + throttled log decision), so this path can no longer count without ever being
+            // able to log: a null frame is a real defect signal (a broken/forged sender), and it is now reported once per
+            // sender under the shared throttle instead of being invisible forever.
             sb.AppendLine("                    if (data == null)   // R2-F02 - null frame: quiet drop before the counter and the gates (same contract as the system wires)");
             sb.AppendLine("                    {");
-            sb.AppendLine("                        __srv?.ReportMalformedServerRpc(UniNetConnId);");
+            sb.AppendLine("                        if (__srv != null && __srv.ReportMalformedServerRpc(UniNetConnId, \"NullFrame\"))   // R3-F07 - one call: counts every drop AND decides the throttled log");
+            sb.AppendLine("                            UnityEngine.Debug.LogWarning($\"[UniNet] ServerRpc 드롭 — malformed (NullFrame): connId={UniNetConnId}\");");
             sb.AppendLine($"                        return global::System.Threading.Tasks.Task.FromResult({Empty});");
             sb.AppendLine("                    }");
             sb.AppendLine("                    __srv?.TrafficStats.OnReceived(data?.Length ?? 0);   // ADR-0029 (null-safe: the guard above already returned)");
@@ -1224,8 +1229,7 @@ namespace UniNet.CodeGenerator
                 // without handing an attacker a per-packet log lever. The counter still counts EVERY drop.
                 sb.AppendLine("            catch (global::System.Exception ex)   // malformed/short payload — quiet drop (S2/R1-F23) + throttled cause log (R2-F04): an approved client could otherwise drive one stack trace per packet");
                 sb.AppendLine("            {");
-                sb.AppendLine($"                {envSlot}?.ReportMalformedServerRpc(senderConnId);   // every drop is counted (unchanged)");
-                sb.AppendLine("                if (global::UniNet.Core.Hosting.NetworkServer.ShouldLogMalformedServerRpc(senderConnId, ex.GetType().Name))   // R2-F04 - static throttle (type-qualified: a static member cannot be reached through the instance); first drop per sender+cause, then at most one global log per 5 s");
+                sb.AppendLine($"                if ({envSlot}?.ReportMalformedServerRpc(senderConnId, ex.GetType().Name) == true)   // R3-F07 - ONE call counts this drop and decides the throttled log (own sender+cause set, own 5 s window; first drop per sender+cause, then at most one global log per 5 s)");
                 sb.AppendLine("                    UnityEngine.Debug.LogWarning($\"[UniNet] ServerRpc 드롭 — malformed ({ex.GetType().Name}): connId={senderConnId}\");");
                 sb.AppendLine($"                return global::System.Threading.Tasks.Task.FromResult({Empty});");
                 sb.AppendLine("            }");

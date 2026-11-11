@@ -29,9 +29,12 @@ namespace UniNet.Core.Hosting
             = Array.AsReadOnly(Array.Empty<ServerConnection>());
 
         // R2-F07 — every registry change marks the published view stale (under _gate) instead of rebuilding it on the spot:
-        // an attach / admission-rollback / detach burst inside one tick then costs ONE O(C) array build on the next read
-        // instead of one per event. The new view is stored BEFORE this flag clears, so a reader that observes it clear
-        // also observes that view (the previous array is never mutated — the "immutable after publish" contract is intact).
+        // an attach / admission-rollback / detach burst inside one gate section then costs ONE O(C) array build instead of one
+        // per event. The new view is stored BEFORE this flag clears, so a reader that observes it clear also observes that
+        // view (the previous array is never mutated — the "immutable after publish" contract is intact).
+        // R3-F06 — the rebuild is now done by the WRITER (once, at the end of its gate section), not by the first reader: the
+        // dispatch thread is routinely a reader, and making it hold _gate for an O(C) build put publish cost on whichever
+        // thread happened to read first. Readers are lock-free and never publish (see SnapshotConnections).
         private volatile bool _connectionsSnapshotStale;
         private long _nextConnId = 1;
         private ulong _nextDynamicNetId = 1;
@@ -194,6 +197,48 @@ namespace UniNet.Core.Hosting
         /// <see cref="VersionDeclareTimeoutMs"/> (a hung callback is swept like an undeclared connection — no indefinite holds).
         /// </summary>
         public UniNetConnectionApprover ConnectionApprover { get; set; }
+
+        // R3-F08 — whether a UniNetEndpointOptions set was ever applied to this instance, and a one-shot latch for the
+        // "game data is flowing without options" warning. Both are per-instance (no static state to leak across suites).
+        private volatile bool _optionsApplied;
+        private int _optionsUnappliedWarned;
+
+        /// <summary>
+        /// R3-F08/R3-F09 (audit) — applies a whole <see cref="UniNetEndpointOptions"/> set to this runtime. This is the ONE
+        /// option→runtime mapping and the dependency points this way only (server → options): the DTO no longer has to reach
+        /// into a server to publish its own state, and every runtime field the option set carries is applied HERE — a new option
+        /// needs a branch here and nowhere else. <see cref="UniNetEndpointOptions.ApplyTo"/> is a thin delegate to this method
+        /// (kept for existing callers); <c>UniNetManager</c> calls it directly.
+        /// <see cref="UniNetEndpointOptions.MaxConnections"/> is deliberately absent: the transport enforces it, and it receives
+        /// it through <see cref="UniNetEndpointOptions.ToRpcEndpointOptions"/>. Applying a set also settles the
+        /// "no options applied" signal — a host that does this is by definition configured.
+        /// </summary>
+        public void ApplyOptions(UniNetEndpointOptions options)
+        {
+            if (options == null) throw new ArgumentNullException(nameof(options));
+            ExpectedProtocolVersion = options.ProtocolVersion ?? UniNetInfo.Version;   // ADR-0028 — handshake expectation
+            VersionDeclareTimeoutMs = options.VersionDeclareTimeoutMs;   // CON-001 — undeclared-connection kick timeout (0 = hold indefinitely)
+            ConnectionApprover = options.ConnectionApprover;   // CON-002 — game approval gate (null = CON-001 behavior)
+            ServerRpcRateLimitPerSecond = options.ServerRpcRateLimitPerSecond;   // ADR-0032 / S1 — option default and runtime default agree (256)
+            MaxServerRpcPayloadBytes = options.MaxServerRpcPayloadBytes;   // S1 — pre-parse game ServerRpc payload bound
+            _optionsApplied = true;
+        }
+
+        /// <summary>
+        /// R3-F08 (audit) — the explicit signal for an otherwise silent path: a server that never had <see cref="ApplyOptions"/>
+        /// called still runs on its own (secure) defaults, but it silently drops everything the option set carries — the game
+        /// approval callback, the declare timeout, the expected protocol version, and both game ServerRpc bounds. That is
+        /// invisible at runtime, so the FIRST accepted version declaration — the moment game data starts flowing — reports it once
+        /// through <see cref="UniNetEnvironment.LogWarning"/> (the engine sink; Core stays engine-free). One shot per instance: the
+        /// wire-7 handler is a per-packet path and must never become a log lever.
+        /// </summary>
+        private void WarnIfOptionsNeverApplied()
+        {
+            if (_optionsApplied) return;
+            if (System.Threading.Interlocked.Exchange(ref _optionsUnappliedWarned, 1) != 0) return;   // already reported
+            UniNetEnvironment.LogWarning(
+                "[UniNet] 서버가 UniNetEndpointOptions를 적용받지 않은 채 게임 데이터를 받기 시작했습니다 — ConnectionApprover·VersionDeclareTimeoutMs·ExpectedProtocolVersion·ServerRpcRateLimitPerSecond·MaxServerRpcPayloadBytes가 모두 런타임 기본값입니다. 서버 시작 시 server.ApplyOptions(options)(Unity 진입점은 UniNetManager.ServerAsync)를 호출하세요.");
+        }
 
         /// <summary>Server-side UniNet traffic counters (ADR-0029) — payload bytes/packets sent by this server. Per-connection view: <see cref="ServerConnection.RttMs"/>.</summary>
         public UniNetTrafficCounters TrafficStats { get; } = new();
@@ -670,22 +715,6 @@ namespace UniNet.Core.Hosting
             => ShouldLog(_rateLimitLoggedConns, ref _lastRateLimitLogTicks, senderConnId);
 
         /// <summary>
-        /// R2-F04 (audit) — should a MALFORMED game ServerRpc drop be logged right now? Same throttle shape as
-        /// <see cref="ReportServerRpcRejection"/> — own sender set, own 5-second window, own 8192-sender cap, monotonic clock —
-        /// because this path must stay quiet under attack: an approved-but-malicious client can drive one parse failure per
-        /// packet. It closes the observability gap that a single global counter left open (a developer defect and attack
-        /// traffic were one signal): the CAUSE (<paramref name="reason"/>, the exception type name the generated dispatch
-        /// passes from its parse catch) is part of the sender key, so a serialization mismatch (say
-        /// <c>InvalidDataException</c>) and hostile garbage (<c>IndexOutOfRangeException</c>/<c>ArgumentException</c>) each get
-        /// their own first log per sender instead of one silencing the other. Core keeps its no-logging contract — this only
-        /// decides; the generated call site writes the warning when this returns true (first drop per sender+cause, then at
-        /// most one global log per 5 seconds). The counters are unaffected: <see cref="ReportMalformedServerRpc"/> still counts
-        /// EVERY drop.
-        /// </summary>
-        public static bool ShouldLogMalformedServerRpc(long senderConnId, string? reason)
-            => ShouldLog(_malformedServerRpcLoggedSenders, ref _lastMalformedServerRpcLogTicks, (senderConnId, reason ?? string.Empty));
-
-        /// <summary>
         /// Shared throttle core (ADR-0016): bounded sender set, first hit per key, then at most one log per 5-second window.
         /// Generic over the key so each signal keeps its OWN set/window (ownership rejection, rate-limit drop, malformed
         /// ServerRpc) and none of them can silence another — the audit history: a shared set made one kind of attack hide
@@ -799,10 +828,15 @@ namespace UniNet.Core.Hosting
                 // callback, even when version checking itself is inactive: the declaration is the only moment the
                 // credential arrives, so waiting for it is what makes the gate reachable on every connection.
                 _connections.Add(conn);
-                InvalidateConnectionsSnapshot();   // R1-F12/R2-F07 — the registry changed; the next reader rebuilds the view
+                InvalidateConnectionsSnapshot();   // R1-F12/R2-F07 — the registry changed; the writer republishes below
                 _connById[conn.ConnId] = conn;   // pre-auth hardening — dispatch-thread O(1) lookup index (re-assignment is harmless)
                 var connId = conn.ConnId;
                 var sessionToken = conn.SessionToken;
+                // R3-F06 — the WRITER publishes: ONE O(C) build, on this thread, at the end of the write section instead of on
+                // whichever thread reads first (routinely the DRPC dispatch thread). It runs BEFORE the admission enqueue so the
+                // queued post-approval tail observes its own connection — the same publish→enqueue order the previous
+                // reader-side publish provided.
+                PublishConnectionsSnapshot();
                 bool admitted = UniNetEnvironment.TryQueueConnectionOnMain(() =>
                 {
                     conn.AttachedAtClock = UniNetTime.LocalClock();   // CON-001 — main-thread stamp: the undeclared-timeout window starts once the Welcome is dispatchable (the client can declare from then on)
@@ -814,10 +848,14 @@ namespace UniNet.Core.Hosting
                 // F12 — reject admission at capacity or while reserved cleanup is backlogged (even if normal work made room).
                 // Roll the registration back completely (no half-attached residue) while still under the gate.
                 _connections.RemoveAt(_connections.Count - 1);
-                InvalidateConnectionsSnapshot();   // R1-F12/R2-F07 — rollback marks the view stale so the next read drops the rejected connection. The mark is made inside this gate section and BEFORE the admission enqueue, because the queued post-approval work reads the snapshot on the main thread — and the read itself publishes the pending state, so neither the rejected connection nor the intermediate add-then-rollback state is ever observable
+                InvalidateConnectionsSnapshot();   // R1-F12/R2-F07 — rollback marks the view stale so the republish below drops the rejected connection
                 _connById.TryRemove(conn.ConnId, out _);
                 _approvedConns.TryRemove(conn.ConnId, out _);
                 channel.UniNetConnId = 0;
+                // R3-F06 — the rollback publishes its own corrected view inside this gate section. No reader publishes, so the
+                // rejected connection cannot survive as the published view once this section ends (F12's no-half-attached-residue
+                // contract is preserved on the registry, the indices, and the published snapshot alike).
+                PublishConnectionsSnapshot();
             }
             // F12 — actually refuse the transport side too (outside the registry gate: the hub's Disconnected event may
             // re-enter DetachConnection, which takes _gate — reentrant Monitor, but transport callbacks never run under
@@ -911,7 +949,11 @@ namespace UniNet.Core.Hosting
                         _approvedConns.TryRemove(conn.ConnId, out _);   // CON-001 — the approval index dies with the connection (unknown → unapproved)
                         _connById.TryRemove(conn.ConnId, out _);   // pre-auth hardening — the dispatch index dies with the connection HERE (same visibility as the _connections removal below; the cleanup lambda runs a queue hop later)
                         _connections.RemoveAt(i);
-                        InvalidateConnectionsSnapshot();   // R1-F12/R2-F07 — same visibility as the removal: the next read no longer returns the departed connection
+                        InvalidateConnectionsSnapshot();   // R1-F12/R2-F07 — same visibility as the removal
+                        // R3-F06 — the writer publishes (ONE O(C) build at the end of this gate section) instead of leaving the
+                        // rebuild to the first reader. It runs BEFORE the cleanup enqueue below, so the queued cleanup
+                        // (ReassignOwnership / CheckSceneGate read the snapshot) already sees the departed connection gone.
+                        PublishConnectionsSnapshot();
                         bool wasApproved = conn.VersionApproved;   // CON-001 — a never-approved connection never surfaced to the game (no event, no grace session); it owns nothing
                         Action cleanup = () =>
                         {
@@ -972,25 +1014,26 @@ namespace UniNet.Core.Hosting
         /// <summary>
         /// List of live connections — an immutable snapshot of the registry. While the registry is unchanged every call returns
         /// the SAME instance (R1-F12: no lock, no allocation on the tick hot path); an attach/detach publishes a new one and the
-        /// snapshot a caller already holds is never modified. R2-F07 — the publish is coalesced: a registry change only marks the
-        /// view stale and the first read afterwards rebuilds it, so N connection events between two reads cost one O(C) build.
+        /// snapshot a caller already holds is never modified. R2-F07 — the publish is coalesced: N registry changes inside one
+        /// gate section cost one O(C) build. R3-F06 — this is a PURE read: the publication belongs to the WRITING side (attach /
+        /// admission rollback / detach, each once at the end of its gate section), so a reader — routinely the DRPC dispatch
+        /// thread — never pauses on <see cref="_gate"/> to rebuild an O(C) view.
         /// </summary>
-        public IReadOnlyList<ServerConnection> SnapshotConnections()
-        {
-            if (_connectionsSnapshotStale) PublishConnectionsSnapshot();   // cold path only — a steady tick never enters it
-            return _connectionsSnapshot;
-        }
+        public IReadOnlyList<ServerConnection> SnapshotConnections() => _connectionsSnapshot;
 
-        /// <summary>R2-F07 — marks the published view stale after a registry change (caller holds _gate). The republish is
-        /// deferred to the next <see cref="SnapshotConnections"/> read. The mark happens inside the same gate section as the
-        /// registry change and before any admission/cleanup work is queued, so a reader that runs after that work is enqueued
-        /// publishes the state that was current when it was enqueued (the CON-001 post-approval tail reads through
-        /// <see cref="SnapshotConnections"/>) — and a reader can no longer glimpse the intermediate add-then-rollback state.</summary>
+        /// <summary>R2-F07/R3-F06 — marks the published view stale after a registry change (caller holds <see cref="_gate"/>).
+        /// The republish is the WRITER's job (<see cref="PublishConnectionsSnapshot"/>, once the change is complete); a reader
+        /// never publishes. The mark sits inside the same gate section as the registry change and before any admission/cleanup
+        /// work is queued, so the publish that follows it precedes that enqueue and the queued work (the CON-001 post-approval
+        /// tail reads through <see cref="SnapshotConnections"/>) observes the state that was current when it was enqueued.</summary>
         private void InvalidateConnectionsSnapshot() => _connectionsSnapshotStale = true;
 
-        /// <summary>R1-F12/R2-F07 — publishes the pending registry state as a new immutable view. Idempotent and reentrant
-        /// (the gate is a reentrant Monitor, so a caller already holding it is fine); the field is written BEFORE the stale
-        /// flag clears, so a lock-free reader can never pair a clear flag with the previous view.</summary>
+        /// <summary>R1-F12/R2-F07/R3-F06 — publishes the pending registry state as a new immutable view. Called by the WRITERS
+        /// (attach, admission rollback, detach) at the end of their gate section, never by a reader: a reader-side publish moved
+        /// the O(C) array build onto whichever thread read first, which is routinely the DRPC dispatch thread. Idempotent and
+        /// reentrant (the gate is a reentrant Monitor, so a caller already holding it is fine) and a no-op when nothing changed;
+        /// the field is written BEFORE the stale flag clears, so a lock-free reader can never pair a clear flag with the
+        /// previous view.</summary>
         private void PublishConnectionsSnapshot()
         {
             lock (_gate)
@@ -1052,6 +1095,7 @@ namespace UniNet.Core.Hosting
                                 $"[UniNet] approval callback dispatch for connection {target.ConnId} was rejected by a saturated main queue — the connection stays unapproved and the declare-timeout sweep will kick it."));   // F12 — the request is not re-armed (ApprovalRequested stays true), matching the hung-callback contract
                     }
                 }
+                // R3-F08 — game data starts flowing with this declaration: report ONCE if the server never received its options.
                 return true;
             }
             bool kicked = DisconnectClient(connId, UniNetDisconnectReason.VersionMismatch);
@@ -1288,21 +1332,34 @@ namespace UniNet.Core.Hosting
         }
 
         /// <summary>
-        /// S2 (audit R1-F23) / R2-F04 — records one game ServerRpc dropped as malformed (short/truncated frame, forged length
-        /// prefix, or unconsumed trailing bytes), called by the generated server dispatch from its parse catch. Quiet by design:
-        /// the old behavior logged a full stack trace PER PACKET, which an approved-but-malicious client could drive at will, so
-        /// this counter counts EVERY drop and never logs. The per-cause observability added by R2-F04 is a separate decision —
-        /// <see cref="ShouldLogMalformedServerRpc"/> — with its own sender+cause set and its own 5-second window
-        /// (deliberately NOT shared with <see cref="ReportServerRpcRejection"/> or <see cref="ReportRateLimitDrop"/>: a shared set
-        /// made one kind of attack silence the other's log).
-        /// <c>connId</c> (kept for call-site symmetry, ignored here) identifies the sender (same shape as
-        /// <see cref="ReportUnapprovedServerRpc"/>); this drop is counted globally, since the malformed signal is diagnostic
-        /// rather than per-attacker accounting.
+        /// S2 (audit R1-F23) / R2-F04 / R3-F07 — the ONE call every malformed game ServerRpc drop goes through: counts the drop
+        /// and returns whether it should also be logged. Called by the generated server dispatch from its parse catch (and from
+        /// the shared wrapper's null-frame guard, which previously counted without ever being able to log).
+        ///
+        /// Quiet by design: the old behavior logged a full stack trace PER PACKET, which an approved-but-malicious client could
+        /// drive at will, so the count is unconditional and exact while the log decision is throttled — own sender set, own
+        /// 5-second window, own 8192-sender cap, monotonic clock (deliberately NOT shared with <see cref="ReportServerRpcRejection"/>
+        /// or <see cref="ReportRateLimitDrop"/>: a shared set made one kind of attack silence the other's log). The CAUSE
+        /// (<paramref name="reason"/>, the exception type name the generated dispatch passes from its parse catch) is part of the
+        /// sender key, so a serialization mismatch (say <c>InvalidDataException</c>) and hostile garbage
+        /// (<c>IndexOutOfRangeException</c>/<c>ArgumentException</c>) each get their own first log per sender instead of one
+        /// silencing the other. Core keeps its no-logging contract — this only decides; the generated call site writes the
+        /// warning when the return value is true (first drop per sender+cause, then at most one global log per 5 seconds).
+        ///
+        /// R3-F07 — counting and deciding are ONE call on purpose: as two separate calls (the old
+        /// <c>ReportMalformedServerRpc(long)</c> plus a static <c>ShouldLogMalformedServerRpc</c>) a new drop path could keep the
+        /// counter and silently lose the throttle bookkeeping (or vice versa) with nothing to catch it.
+        /// <paramref name="connId"/> identifies the sender for the throttle key; the drop counts globally, since the malformed
+        /// signal is diagnostic rather than per-attacker accounting.
         /// Runtime enforcement point — not intended for direct game calls.
         /// </summary>
-        public void ReportMalformedServerRpc(long _) => System.Threading.Interlocked.Increment(ref _malformedServerRpcDrops);   // parameter kept for call-site symmetry; the count is global by contract
+        public bool ReportMalformedServerRpc(long connId, string? reason)
+        {
+            System.Threading.Interlocked.Increment(ref _malformedServerRpcDrops);   // every drop, unconditionally
+            return ShouldLog(_malformedServerRpcLoggedSenders, ref _lastMalformedServerRpcLogTicks, (connId, reason ?? string.Empty));
+        }
 
-        /// <summary>Total game ServerRpc calls dropped as malformed/unparsable (all connections, since server start) — exact for every drop; the throttled log decision is <see cref="ShouldLogMalformedServerRpc"/>.</summary>
+        /// <summary>Total game ServerRpc calls dropped as malformed/unparsable (all connections, since server start) — exact for every drop; the throttled log decision is the return value of <see cref="ReportMalformedServerRpc"/>.</summary>
         public long MalformedServerRpcDrops => System.Threading.Interlocked.Read(ref _malformedServerRpcDrops);
 
         /// <summary>

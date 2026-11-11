@@ -148,29 +148,33 @@ namespace UniNet.Tests
         [Test]
         public void malformed_ServerRpc_로그는_발신자와_원인별로_스로틀되고_창_롤오버_후_다시_허용된다()
         {
-            // R2-F04 — 말폼 드롭의 관측 경로: 전역 카운터만 있던 시절에는 개발자 결함(직렬화 불일치)과 공격 트래픽이 같은
+            // R2-F04 / R3-F07 — 말폼 드롭의 관측 경로: 전역 카운터만 있던 시절에는 개발자 결함(직렬화 불일치)과 공격 트래픽이 같은
             // 신호였다. 스로틀 판정은 기존 거부/레이트리밋 로그와 같은 모양이되 전용 집합·전용 창을 쓴다(패킷당 로그 금지).
+            // R3-F07 — 카운터 증가와 로그 판정은 하나의 호출이다(ReportMalformedServerRpc(connId, reason) → bool):
+            // 한쪽만 부르는 새 경로가 계약을 조용히 깨뜨릴 수 없다.
             NetworkServer.ResetRejectionLogThrottleForTests();
 
-            Assert.IsTrue(NetworkServer.ShouldLogMalformedServerRpc(7, "InvalidDataException"), "첫 말폼 드롭은 로그된다(창 열림)");
-            Assert.IsFalse(NetworkServer.ShouldLogMalformedServerRpc(7, "InvalidDataException"), "같은 발신자·같은 원인은 재로그 없음");
-            Assert.IsFalse(NetworkServer.ShouldLogMalformedServerRpc(8, "IndexOutOfRangeException"), "창이 닫혀 있으면 새 발신자도 억제(기록만)");
+            var server = new NetworkServer();
+            Assert.IsTrue(server.ReportMalformedServerRpc(7, "InvalidDataException"), "첫 말폼 드롭은 로그된다(창 열림)");
+            Assert.IsFalse(server.ReportMalformedServerRpc(7, "InvalidDataException"), "같은 발신자·같은 원인은 재로그 없음");
+            Assert.IsFalse(server.ReportMalformedServerRpc(8, "IndexOutOfRangeException"), "창이 닫혀 있으면 새 발신자도 억제(기록만)");
 
             // 원인은 키의 일부 — 창이 열리면 개발자 결함과 공격 트래픽이 각자 첫 건을 남긴다(서로의 로그를 삼키지 않는다).
             NetworkServer.AgeRejectionLogThrottleForTests(10);
-            Assert.IsTrue(NetworkServer.ShouldLogMalformedServerRpc(9, "InvalidDataException"), "창 롤오버 후 다시 허용");
-            Assert.IsFalse(NetworkServer.ShouldLogMalformedServerRpc(9, "InvalidDataException"), "롤오버 뒤에도 같은 발신자·원인은 억제");
+            Assert.IsTrue(server.ReportMalformedServerRpc(9, "InvalidDataException"), "창 롤오버 후 다시 허용");
+            Assert.IsFalse(server.ReportMalformedServerRpc(9, "InvalidDataException"), "롤오버 뒤에도 같은 발신자·원인은 억제");
 
             // 전용 집합/전용 창 — 다른 드롭 로그의 상태를 소모하지 않고, 자기도 소모되지 않는다.
             NetworkServer.AgeRejectionLogThrottleForTests(10);
             Assert.IsTrue(NetworkServer.ReportRateLimitDrop(9), "레이트리밋 드롭 로그는 자기 스로틀을 그대로 쓴다");
             Assert.IsFalse(NetworkServer.ReportRateLimitDrop(9), "레이트리밋 드롭 재로그도 기존 규칙대로 억제");
 
-            // 로그 판정과 무관하게 카운터는 드롭마다 전량 집계된다(기존 계약 불변).
-            var server = new NetworkServer();
-            server.ReportMalformedServerRpc(9);
-            server.ReportMalformedServerRpc(9);
-            Assert.AreEqual(2, server.MalformedServerRpcDrops, "로그가 억제돼도 카운터는 드롭마다 전량 집계된다");
+            // 로그 판정과 무관하게 카운터는 드롭마다 전량 집계된다(기존 계약 불변) — 위 5회의 드롭이 모두 카운트됐다.
+            Assert.AreEqual(5, server.MalformedServerRpcDrops, "로그가 억제돼도 카운터는 드롭마다 전량 집계된다");
+            var fresh = new NetworkServer();
+            fresh.ReportMalformedServerRpc(9, "InvalidDataException");
+            fresh.ReportMalformedServerRpc(9, "InvalidDataException");
+            Assert.AreEqual(2, fresh.MalformedServerRpcDrops, "새 인스턴스도 드롭마다 전량 집계한다");
         }
 
         private static NetworkServer.ServerConnection FindConnection(NetworkServer server, long connId)
