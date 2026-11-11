@@ -26,7 +26,7 @@ Add one line to your project's `Packages/manifest.json`:
 
 > 최신 릴리스 태그는 `v0.24.0`이다. 이 문서 뒤쪽에서 서술하는 0.25.0 항목(사전 인증 와이어 상한 ADR-0058 등)은 **아직 태그되지 않은 개발 상태**이므로, 핀으로는 받을 수 없다.
 
-- `#v0.23.0` pins a release tag (omit to track the default branch).
+- `#v0.24.0` pins a release tag (omit to track the default branch).
 - All dependencies are bundled — no NuGet feed, no extra config. Private repos work if your editor account can `git clone`.
 
 ### Mental model

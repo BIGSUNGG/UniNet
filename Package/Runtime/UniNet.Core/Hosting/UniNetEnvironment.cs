@@ -132,6 +132,30 @@ namespace UniNet.Core.Hosting
             }
         }
 
+        private static long _lastMalformedMoveInputLogTicks;
+        private static long _malformedMoveInputDrops;
+
+        /// <summary>Total move-input payloads dropped because they failed to parse (all connections, since start).</summary>
+        public static long MalformedMoveInputDrops => System.Threading.Interlocked.Read(ref _malformedMoveInputDrops);
+
+        /// <summary>
+        /// Records one malformed move input and reports whether the fault should be LOGGED right now — first drop plus one
+        /// per 5 s (monotonic clock). A client that keeps the sequence advancing can drive a parse failure per input, so a
+        /// stack trace per packet would be a remote log-flooding lever (same class as the ServerRpc/system-wire paths).
+        /// </summary>
+        public static bool ReportMalformedMoveInput()
+        {
+            System.Threading.Interlocked.Increment(ref _malformedMoveInputDrops);
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long window = (long)(System.Diagnostics.Stopwatch.Frequency * QueueDropLogWindowSeconds);
+            while (true)
+            {
+                long last = System.Threading.Interlocked.Read(ref _lastMalformedMoveInputLogTicks);
+                if (last != 0 && now - last < window) return false;
+                if (System.Threading.Interlocked.CompareExchange(ref _lastMalformedMoveInputLogTicks, now, last) == last) return true;
+            }
+        }
+
         /// <summary>This process's server runtime (set when the server/host starts).</summary>
         public static NetworkServer Server { get; private set; }
 

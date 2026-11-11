@@ -233,8 +233,11 @@ namespace UniNet.Core.Hosting
             catch (System.Exception ex)
             {
                 // malformed payload — dropped (the sender's next well-formed input continues the stream), but observable:
-                // a client spraying parse failures is a version mismatch or a cheat probe — silent drops would hide it
-                UniNetEnvironment.LogFault(ex);
+                // a client spraying parse failures is a version mismatch or a cheat probe. The sequence guard does not stop
+                // it (a failing parse never advances _lastSeenSeq), so the fault log is throttled (first + one per 5 s) and
+                // counted — a stack trace per input would be a remote console-flooding lever.
+                if (UniNetEnvironment.ReportMalformedMoveInput())
+                    UniNetEnvironment.LogFault(ex);
             }
         }
 
