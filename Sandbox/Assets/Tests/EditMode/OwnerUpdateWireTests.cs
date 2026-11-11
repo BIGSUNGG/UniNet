@@ -281,5 +281,68 @@ namespace UniNet.Tests
             UniNetEnvironment.PumpMain();
             Assert.AreEqual(baseline, fixture.client.FaultedPayloadCount, "과대 슬라이스는 파싱 성공 — 고장 카운트 아님");
         }
+
+        /// <summary>
+        /// R1-F13 (speed audit) — the wire-13 receiver now holds (offset,length) SLICES of the received frame instead of
+        /// copying every payload. This pins the receive contract that rewrite must not disturb: entries apply in batch
+        /// order (the LAST delta wins) and an entry with no live object is still counted as a drop (no silent skip).
+        /// </summary>
+        [Test]
+        public void 배치_수신은_엔트리_순서를_유지하고_미등록_엔트리는_드롭_카운터로_관측된다()
+        {
+            var fixture = CaptureReplicateFixture(42);
+            Assert.AreEqual(1, fixture.clientPlayer.Score, "준비 — 클라 기본값");
+            long dropBaseline = UniNetEnvironment.DroppedReplicateEntries;
+
+            // 같은 델타를 score=7 로 바꾼 사본 — 순서 검증용 (입자는 [mask:4][score:4], score 는 오프셋 4)
+            var earlier = (byte[])fixture.delta.Clone();
+            BitConverter.GetBytes(7).CopyTo(earlier, 4);
+
+            // 단독 1엔트리 배치로 score=7 이 실제로 적용되는 것을 먼저 고정한다 — 델타 오프셋(4) 가정이 틀리면 아래
+            // "마지막 엔트리(42) 승" 단언이 7 을 한 번도 관측하지 못하는 공허한 단언이 된다.
+            var single = MessageProtocol.Serialize.MessageBufferWriter.Create();
+            single.WriteUInt16(1);
+            single.WriteUInt64(fixture.netId);
+            single.WriteByte(fixture.subId);
+            single.WriteInt32(fixture.methodId);
+            single.WriteInt32(earlier.Length);
+            single.WriteBytes(earlier);
+            byte[] singleBlob = single.ToArray();
+            single.Dispose();
+            Assert.DoesNotThrow(() => InvokeReplicate(UniNetDispatch.ClientHandlers()[13], singleBlob, "단독 1엔트리"),
+                "단독 1엔트리 — 핸들러 경계에서 예외 은닉");
+            UniNetEnvironment.PumpMain();
+            Assert.AreEqual(7, fixture.clientPlayer.Score, "단독 엔트리 적용 — 델타 score 오프셋 가정 고정");
+
+            var w = MessageProtocol.Serialize.MessageBufferWriter.Create();
+            w.WriteUInt16(3);
+            // 1) 미등록 netId — 라이브 오브젝트 없음: 적용 없이 드롭 카운터만 +1
+            w.WriteUInt64(fixture.netId + 1000);
+            w.WriteByte(fixture.subId);
+            w.WriteInt32(fixture.methodId);
+            w.WriteInt32(fixture.delta.Length);
+            w.WriteBytes(fixture.delta);
+            // 2) 정상 엔트리 — score=7
+            w.WriteUInt64(fixture.netId);
+            w.WriteByte(fixture.subId);
+            w.WriteInt32(fixture.methodId);
+            w.WriteInt32(earlier.Length);
+            w.WriteBytes(earlier);
+            // 3) 정상 엔트리 — score=42 (배치 순서상 마지막이므로 최종값이 된다)
+            w.WriteUInt64(fixture.netId);
+            w.WriteByte(fixture.subId);
+            w.WriteInt32(fixture.methodId);
+            w.WriteInt32(fixture.delta.Length);
+            w.WriteBytes(fixture.delta);
+            byte[] blob = w.ToArray();   // ref struct — extract before the lambda
+            w.Dispose();                 // pooled rental — return it now that the payload is copied
+
+            Assert.DoesNotThrow(() => InvokeReplicate(UniNetDispatch.ClientHandlers()[13], blob, "3-엔트리 배치"),
+                "3-엔트리 배치 — 핸들러 경계에서 예외 은닉");
+            UniNetEnvironment.PumpMain();
+            Assert.AreEqual(42, fixture.clientPlayer.Score, "배치 순서 보존 — 마지막 엔트리(42)가 최종값 (역순이면 7)");
+            Assert.AreEqual(dropBaseline + 1, UniNetEnvironment.DroppedReplicateEntries,
+                "미등록 netId 엔트리 1건만 드롭으로 관측된다 (조용한 스킵 없음)");
+        }
     }
 }

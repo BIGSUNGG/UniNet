@@ -113,6 +113,43 @@ internal static class Program
             "pre-auth hardening — wire 12 keeps gate→bound→parse→queue order and counts malformed drops on every rejection branch"
             + " (unapproved=" + unapprovedAt + " bound=" + boundAt + " parse=" + parseAt + " queue=" + queueAt + " malformedBranches=" + malformedHits + ")");
 
+        // ── R1-F09 (speed audit) — MessageBufferWriter is a POOLED ref struct: Create() rents an ArrayPool buffer and only
+        // Dispose() returns it, and generated code emits the rental on every send/delta path (hot). Assert per EMITTED MEMBER
+        // (8-space closing-brace boundary, the same member boundary GeneratedHandler uses) so a Dispose in a sibling member
+        // can never mask a leaked rental.
+        var emittedMembers = generatedHub.Split(new[] { "\n        }" }, StringSplitOptions.None);
+        int writerRentals = 0, writerReturns = 0;
+        var leakingMembers = new List<string>();
+        for (int i = 0; i < emittedMembers.Length; i++)
+        {
+            var member = emittedMembers[i];
+            int rented = member.Split(new[] { "MessageBufferWriter.Create()" }, StringSplitOptions.None).Length - 1;
+            if (rented == 0) continue;
+            int returned = member.Split(new[] { ".Dispose()" }, StringSplitOptions.None).Length - 1;
+            writerRentals += rented;
+            writerReturns += returned;
+            if (returned < rented
+                || member.LastIndexOf(".Dispose()", StringComparison.Ordinal) < member.LastIndexOf("MessageBufferWriter.Create()", StringComparison.Ordinal)
+                // Use-after-return guard: when the member copies the payload out, that copy MUST precede the pool return.
+                || (member.Contains(".ToArray()", StringComparison.Ordinal)
+                    && member.LastIndexOf(".ToArray()", StringComparison.Ordinal) > member.LastIndexOf(".Dispose()", StringComparison.Ordinal)))
+                leakingMembers.Add("#" + i + "(" + rented + "/" + returned + ")");
+        }
+        Check(writerRentals >= 12 && writerReturns >= writerRentals && leakingMembers.Count == 0,
+            "R1-F09 — every emitted MessageBufferWriter.Create() is returned by a Dispose() inside the SAME emitted member (rented="
+            + writerRentals + " returned=" + writerReturns + " leaking=" + string.Join(",", leakingMembers) + ")");
+
+        // ── R1-F13 (speed audit) — the wire-13 batch receiver must decode each entry IN PLACE: a per-entry
+        // ReadBytes(..).ToArray() copy and the 4 parallel arrays (netIds/subIds/methodIds/payloads) must both be gone,
+        // replaced by one (offset,length) slice struct over the original frame.
+        string batchReceiver = GeneratedHandler(generatedHub, "__ReplicateBatch_Requested");
+        bool batchHasNoPerEntryCopy = batchReceiver.Length > 0
+            && !batchReceiver.Split('\n').Any(line => line.Contains("ReadBytes(", StringComparison.Ordinal) && line.Contains(".ToArray()", StringComparison.Ordinal));
+        Check(batchHasNoPerEntryCopy
+              && batchReceiver.Contains("__UniNetBatchEntry", StringComparison.Ordinal)
+              && !batchReceiver.Contains("payloads", StringComparison.Ordinal),
+            "R1-F13 — wire 13 decodes entries as frame slices: no per-entry ReadBytes+ToArray copy and no parallel payloads array (slice=" + batchReceiver.Length + " chars)");
+
         using var pe = new MemoryStream();
         var emit = updated!.Emit(pe);
         Check(emit.Success, "generated code compiles (" + string.Join("; ", emit.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.GetMessage())) + ")");

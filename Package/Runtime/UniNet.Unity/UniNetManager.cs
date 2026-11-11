@@ -129,8 +129,14 @@ namespace UniNet.Unity
             var sender = UniNetEnvironment.ClientSender;
             if (sender == null) return;
             var w = MessageProtocol.Serialize.MessageBufferWriter.Create();
-            w.WriteString(sceneName);
-            sender.UniNetSend(12, w.ToArray(), global::DRPC.RpcDeliveryMode.ReliableOrdered);
+            byte[] payload;
+            try
+            {
+                w.WriteString(sceneName);
+                payload = w.ToArray();
+            }
+            finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)
+            sender.UniNetSend(12, payload, global::DRPC.RpcDeliveryMode.ReliableOrdered);
         }
 
         /// <summary>
@@ -609,9 +615,15 @@ namespace UniNet.Unity
             {
                 _nextPing = Time.unscaledTimeAsDouble + 1.0;
                 var w = MessageProtocol.Serialize.MessageBufferWriter.Create();
-                w.WriteDouble(StopwatchElapsedSeconds());   // probe origin — Stopwatch domain: readable from any thread (the echo handler runs on the dispatch thread, where Unity clocks throw)
-                w.WriteDouble(UniNetEnvironment.Client.RoundTripTimeMs);
-                UniNetEnvironment.ClientSender.UniNetSend(8, w.ToArray(), global::DRPC.RpcDeliveryMode.ReliableOrdered);
+                byte[] probe;
+                try
+                {
+                    w.WriteDouble(StopwatchElapsedSeconds());   // probe origin — Stopwatch domain: readable from any thread (the echo handler runs on the dispatch thread, where Unity clocks throw)
+                    w.WriteDouble(UniNetEnvironment.Client.RoundTripTimeMs);
+                    probe = w.ToArray();
+                }
+                finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)
+                UniNetEnvironment.ClientSender.UniNetSend(8, probe, global::DRPC.RpcDeliveryMode.ReliableOrdered);
             }
         }
 

@@ -18,6 +18,9 @@
 
 ### Fixed
 
+- **풀 writer 반납 누락 — 송신 경로당 할당 2배 (R1-F09)**: `MessageProtocol`의 `MessageBufferWriter`는 풀 객체이고 `Dispose()`가 대여 버퍼를 반납하는 계약인데, 생성기 방출 15곳(RPC·델타·시스템 와이어·스폰·배치 전부)과 런타임 7곳(`FlushBatch`·`MoveSimulation` 3·`NetworkClient` 재시도·`UniNetManager` 2)이 **한 곳도 반납하지 않았다**. `Create()`+`ToArray()`가 겹쳐 송신 1회당 할당이 2배가 되고 풀이 사실상 무력화되던 것을, 모든 대여를 `try/finally { w.Dispose(); }`로 전환(생성기 템플릿 포함)해 예외 경로에서도 반납하도록 고쳤다 — 대여 22 = 반납 22. 헤드리스 생성기 회귀가 방출된 멤버마다 대여/반납 균형을 단언한다.
+- **배치 수신의 배열 4개·엔트리별 복사 제거 (R1-F13)**: 생성 `__ReplicateBatch_Requested`가 엔트리 수만큼 `netIds`·`subIds`·`methodIds`·`payloads` 배열 4개를 할당하고 엔트리마다 `ReadBytes(len).ToArray()`로 복사한 뒤 메인 큐 클로저로 캡처했다(배치 캡 1000B·30Hz에서 연결당 초당 ~1000개 배열). 원본 프레임에 대한 `(offset,length)` 슬라이스 struct 배열 1개 + 원본 참조 캡처로 바꾸고 디코드를 제자리에서 수행한다(프레임 소유권은 DRPC `HubBase`/`ProcedureCallRequestMessage`가 메시지마다 새 배열을 소유 — 재사용 없음 확인). 위조 `count`가 큰 배열을 대여하던 경로도 엔트리 최소 크기(17B) 선검사로 할당 전에 차단한다. 드롭 카운터·엔트리 순서·예외 격리 계약은 그대로이며 EditMode 회귀 1건을 추가했다.
+- **`FlushBatch` 반납 (R1-F14)**: 배치 메시지마다 대여한 writer를 `ToArray()` 후 반납한다. writer 재사용은 `MessageBufferWriter`에 공개 `Reset/Clear`가 없어 불가함을 코드 주석으로 남겼다(공개 API 변경 없이 가능한 범위).
 - **PlayMode 포트 할당 충돌(사전 존재 결함, R1-F24)** — `TestPortAllocator`가 전송계 고정 멀티캐스트 포트(225.0.0.222:34997) 대역을 할당 공간에 포함하고 테스트들이 port+1/port+2 오프셋으로 바인드해, 해당 슬롯을 받은 테스트가 `SocketException (address already in use)`로 리스닝에 실패했다. 그 결과 무관한 실세션 테스트가 `Welcome 수신` 타임아웃으로 실패했다(관측: 수정 전 3회 연속 각 1건 실패 — `ResumeResultPlayTests`·`NetworkStatsPlayTests`; 로그에 `Bind exception`). 예약 대역(34992/35000/35008)을 인덱스 공간에서 제거하는 전단사 매핑으로 수정하고 회귀 2종을 고정했다. 수정 후 PlayMode 52/52가 2회 연속 통과했다.
 
 ## [2026-11-02]

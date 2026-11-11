@@ -2333,18 +2333,28 @@ namespace UniNet.Core.Hosting
         private void FlushBatch(BatchBuffer batch, IUniNetSystemChannel channel, bool unreliable)
         {
             if (batch.Count == 0) return;
+            // R1-F09 — the writer rents an ArrayPool buffer, so it MUST be returned; ToArray has already copied, so the
+            // return happens right after the copy (finally covers a faulting write path too).
+            // R1-F14 — one writer per message is the best available: MessageBufferWriter exposes no Reset/Clear (its
+            // position is private), so reusing it for the next message would need a public API change — out of scope here.
             var w = MessageBufferWriter.Create();
-            w.WriteUInt16((ushort)batch.Count);
-            foreach (var e in batch.Entries)
+            byte[] blob;
+            try
             {
-                w.WriteUInt64(e.NetId);
-                w.WriteByte(e.SubId);
-                w.WriteInt32(e.MethodId);
-                w.WriteInt32(e.Payload.Length);
-                w.WriteBytes(e.Payload);
+                w.WriteUInt16((ushort)batch.Count);
+                foreach (var e in batch.Entries)
+                {
+                    w.WriteUInt64(e.NetId);
+                    w.WriteByte(e.SubId);
+                    w.WriteInt32(e.MethodId);
+                    w.WriteInt32(e.Payload.Length);
+                    w.WriteBytes(e.Payload);
+                }
+                blob = w.ToArray();
             }
+            finally { w.Dispose(); }
             batch.Clear();
-            channel.SendReplicateBatch(w.ToArray(), unreliable ? DRPC.RpcDeliveryMode.Sequenced : DRPC.RpcDeliveryMode.ReliableOrdered);
+            channel.SendReplicateBatch(blob, unreliable ? DRPC.RpcDeliveryMode.Sequenced : DRPC.RpcDeliveryMode.ReliableOrdered);
         }
 
         /// <summary>Forces the next send of every sub of one object onto the reliable batch — dormancy flush rides reliable (a lost unreliable flush would strand stale state until the quiescence resend).</summary>

@@ -377,11 +377,16 @@ namespace UniNet.CodeGenerator
             // system channel implementation
             sb.AppendLine("        public void SendWelcome(long connId, string serverVersion, string sessionToken)");
             sb.AppendLine("        {");
-            sb.AppendLine($"            var w = {Writer}.Create();");
-            sb.AppendLine("            w.WriteInt64(connId);");
-            sb.AppendLine("            w.WriteString(serverVersion);   // ADR-0028");
-            sb.AppendLine("            w.WriteString(sessionToken);   // ADR-0034/0041 — opaque 256-bit Base64 reattach identity (empty = none)");
-            sb.AppendLine("            var p1 = w.ToArray();");
+            sb.AppendLine($"            var w = {Writer}.Create();");   // R1-F09 — pooled writer: returned in the finally below
+            sb.AppendLine("            byte[] p1;");
+            sb.AppendLine("            try");
+            sb.AppendLine("            {");
+            sb.AppendLine("                w.WriteInt64(connId);");
+            sb.AppendLine("                w.WriteString(serverVersion);   // ADR-0028");
+            sb.AppendLine("                w.WriteString(sessionToken);   // ADR-0034/0041 — opaque 256-bit Base64 reattach identity (empty = none)");
+            sb.AppendLine("                p1 = w.ToArray();");
+            sb.AppendLine("            }");
+            sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p1.Length);   // ADR-0029");
             sb.AppendLine("            FireAndForget(SendRPC(1, p1, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
@@ -389,9 +394,14 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("        public void SendOwnerUpdate(ulong netId, long ownerConnId)");
             sb.AppendLine("        {");
             sb.AppendLine($"            var w = {Writer}.Create();");
-            sb.AppendLine("            w.WriteUInt64(netId);");
-            sb.AppendLine("            w.WriteInt64(ownerConnId);");
-            sb.AppendLine("            var p2 = w.ToArray();");
+            sb.AppendLine("            byte[] p2;");
+            sb.AppendLine("            try");
+            sb.AppendLine("            {");
+            sb.AppendLine("                w.WriteUInt64(netId);");
+            sb.AppendLine("                w.WriteInt64(ownerConnId);");
+            sb.AppendLine("                p2 = w.ToArray();");
+            sb.AppendLine("            }");
+            sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p2.Length);   // ADR-0029");
             sb.AppendLine("            FireAndForget(SendRPC(2, p2, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
@@ -399,10 +409,15 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("        public void SendReplicate(ulong netId, byte subId, int methodId, byte[] payload)");
             sb.AppendLine("        {");
             sb.AppendLine($"            var w = {Writer}.Create();");
-            sb.AppendLine("            w.WriteUInt64(netId);");
-            sb.AppendLine("            w.WriteByte(subId);");
-            sb.AppendLine("            w.WriteBytes(payload);");
-            sb.AppendLine("            var pr = w.ToArray();");
+            sb.AppendLine("            byte[] pr;");
+            sb.AppendLine("            try");
+            sb.AppendLine("            {");
+            sb.AppendLine("                w.WriteUInt64(netId);");
+            sb.AppendLine("                w.WriteByte(subId);");
+            sb.AppendLine("                w.WriteBytes(payload);");
+            sb.AppendLine("                pr = w.ToArray();");
+            sb.AppendLine("            }");
+            sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(pr.Length);   // ADR-0029");
             sb.AppendLine("            FireAndForget(SendRPC(methodId, pr, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
@@ -416,10 +431,15 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("        public void SendResumeResult(bool ok, byte result, double retryableRemainingMs)   // REC-001 — wire 14, implements IUniNetSystemChannel");
             sb.AppendLine("        {");
             sb.AppendLine($"            var w = {Writer}.Create();");
-            sb.AppendLine("            w.WriteBoolean(ok);");
-            sb.AppendLine("            w.WriteByte(result);");
-            sb.AppendLine("            w.WriteDouble(retryableRemainingMs);");
-            sb.AppendLine("            var p14 = w.ToArray();");
+            sb.AppendLine("            byte[] p14;");
+            sb.AppendLine("            try");
+            sb.AppendLine("            {");
+            sb.AppendLine("                w.WriteBoolean(ok);");
+            sb.AppendLine("                w.WriteByte(result);");
+            sb.AppendLine("                w.WriteDouble(retryableRemainingMs);");
+            sb.AppendLine("                p14 = w.ToArray();");
+            sb.AppendLine("            }");
+            sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p14.Length);   // ADR-0029");
             sb.AppendLine("            FireAndForget(SendRPC(14, p14, global::DRPC.RpcDeliveryMode.ReliableOrdered));   // wire 14 — resume result to THIS connection");
             sb.AppendLine("        }");
@@ -427,18 +447,23 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("        public void SendSpawn(ulong netId, float px, float py, float pz, float qx, float qy, float qz, float qw, ulong prefabId, byte subCount, ulong[] typeKeys, byte[][] states)");
             sb.AppendLine("        {");
             sb.AppendLine($"            var w = {Writer}.Create();");
-            sb.AppendLine("            w.WriteUInt64(netId);");
-            sb.AppendLine("            w.WriteSingle(px); w.WriteSingle(py); w.WriteSingle(pz);");
-            sb.AppendLine("            w.WriteSingle(qx); w.WriteSingle(qy); w.WriteSingle(qz); w.WriteSingle(qw);");
-            sb.AppendLine("            w.WriteUInt64(prefabId);   // spawnable prefab identity (ADR-0024) — the client instantiates this prefab");
-            sb.AppendLine("            w.WriteByte(subCount);");
-            sb.AppendLine("            for (int i = 0; i < subCount; i++)");
+            sb.AppendLine("            byte[] p3;");
+            sb.AppendLine("            try");
             sb.AppendLine("            {");
-            sb.AppendLine("                w.WriteUInt64(typeKeys[i]);");
-            sb.AppendLine("                w.WriteInt32(states[i] != null ? states[i].Length : 0);");
-            sb.AppendLine("                if (states[i] != null) w.WriteBytes(states[i]);");
+            sb.AppendLine("                w.WriteUInt64(netId);");
+            sb.AppendLine("                w.WriteSingle(px); w.WriteSingle(py); w.WriteSingle(pz);");
+            sb.AppendLine("                w.WriteSingle(qx); w.WriteSingle(qy); w.WriteSingle(qz); w.WriteSingle(qw);");
+            sb.AppendLine("                w.WriteUInt64(prefabId);   // spawnable prefab identity (ADR-0024) — the client instantiates this prefab");
+            sb.AppendLine("                w.WriteByte(subCount);");
+            sb.AppendLine("                for (int i = 0; i < subCount; i++)");
+            sb.AppendLine("                {");
+            sb.AppendLine("                    w.WriteUInt64(typeKeys[i]);");
+            sb.AppendLine("                    w.WriteInt32(states[i] != null ? states[i].Length : 0);");
+            sb.AppendLine("                    if (states[i] != null) w.WriteBytes(states[i]);");
+            sb.AppendLine("                }");
+            sb.AppendLine("                p3 = w.ToArray();");
             sb.AppendLine("            }");
-            sb.AppendLine("            var p3 = w.ToArray();");
+            sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p3.Length);   // ADR-0029");
             sb.AppendLine("            FireAndForget(SendRPC(3, p3, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
@@ -446,8 +471,13 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("        public void SendDestroy(ulong netId)");
             sb.AppendLine("        {");
             sb.AppendLine($"            var w = {Writer}.Create();");
-            sb.AppendLine("            w.WriteUInt64(netId);");
-            sb.AppendLine("            var p4 = w.ToArray();");
+            sb.AppendLine("            byte[] p4;");
+            sb.AppendLine("            try");
+            sb.AppendLine("            {");
+            sb.AppendLine("                w.WriteUInt64(netId);");
+            sb.AppendLine("                p4 = w.ToArray();");
+            sb.AppendLine("            }");
+            sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p4.Length);   // ADR-0029");
             sb.AppendLine("            FireAndForget(SendRPC(4, p4, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
@@ -456,8 +486,13 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("        public void SendTimeSync(double serverTime)");
             sb.AppendLine("        {");
             sb.AppendLine($"            var w = {Writer}.Create();");
-            sb.AppendLine("            w.WriteDouble(serverTime);");
-            sb.AppendLine("            var p5 = w.ToArray();");
+            sb.AppendLine("            byte[] p5;");
+            sb.AppendLine("            try");
+            sb.AppendLine("            {");
+            sb.AppendLine("                w.WriteDouble(serverTime);");
+            sb.AppendLine("                p5 = w.ToArray();");
+            sb.AppendLine("            }");
+            sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p5.Length);   // ADR-0029");
             sb.AppendLine("            FireAndForget(SendRPC(5, p5, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
@@ -466,8 +501,13 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("        public global::System.Threading.Tasks.Task SendDisconnectNoticeAsync(global::UniNet.Core.UniNetDisconnectReason reason)");
             sb.AppendLine("        {");
             sb.AppendLine($"            var w = {Writer}.Create();");
-            sb.AppendLine("            w.WriteByte((byte)reason);");
-            sb.AppendLine("            var payload = w.ToArray();");
+            sb.AppendLine("            byte[] payload;");
+            sb.AppendLine("            try");
+            sb.AppendLine("            {");
+            sb.AppendLine("                w.WriteByte((byte)reason);");
+            sb.AppendLine("                payload = w.ToArray();");
+            sb.AppendLine("            }");
+            sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(payload.Length);   // ADR-0029");
             sb.AppendLine("            return Session.SendAndFlushAsync(new global::DRPC.Shared.Message.ProcedureCallRequestMessage(0, 6, payload), global::DRPC.Shared.Network.RpcDeliveryMap.ToSendOptions(global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
@@ -488,9 +528,14 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("        public void SendLoadScene(string sceneName, global::UniNet.Core.Hosting.SceneLoadMode mode)");
             sb.AppendLine("        {");
             sb.AppendLine($"            var w = {Writer}.Create();");
-            sb.AppendLine("            w.WriteByte((byte)mode);   // ADR-0057 — [mode][sceneName] on the wire (Replace/Additive/Unload)");
-            sb.AppendLine("            w.WriteString(sceneName);");
-            sb.AppendLine("            var p11 = w.ToArray();");
+            sb.AppendLine("            byte[] p11;");
+            sb.AppendLine("            try");
+            sb.AppendLine("            {");
+            sb.AppendLine("                w.WriteByte((byte)mode);   // ADR-0057 — [mode][sceneName] on the wire (Replace/Additive/Unload)");
+            sb.AppendLine("                w.WriteString(sceneName);");
+            sb.AppendLine("                p11 = w.ToArray();");
+            sb.AppendLine("            }");
+            sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p11.Length);");
             sb.AppendLine("            FireAndForget(SendRPC(11, p11, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
@@ -581,8 +626,13 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("                }");
             sb.AppendLine("                server?.OnClientRttReported(senderConnId, clientRttMs);");
             sb.AppendLine($"                var w = {Writer}.Create();");
-            sb.AppendLine("                w.WriteDouble(clientClock);   // echo the probe origin so the client computes the round trip");
-            sb.AppendLine("                var p8 = w.ToArray();");
+            sb.AppendLine("                byte[] p8;");
+            sb.AppendLine("                try");
+            sb.AppendLine("                {");
+            sb.AppendLine("                    w.WriteDouble(clientClock);   // echo the probe origin so the client computes the round trip");
+            sb.AppendLine("                    p8 = w.ToArray();");
+            sb.AppendLine("                }");
+            sb.AppendLine("                finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine("                server?.TrafficStats.OnSent(p8.Length);   // ADR-0029");
             sb.AppendLine("                FireAndForget(SendRPC(9, p8, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine($"                return global::System.Threading.Tasks.Task.FromResult({Empty});");
@@ -660,6 +710,9 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("    /// <summary>UniNet generated client hub — system receive handlers + global client table dispatch + sender slot registration.</summary>");
             sb.AppendLine("    internal sealed class UniNetClientHub : global::DRPC.Client.Network.ClientHub<global::DRPC.Shared.Interface.IServerProcedureDeclarations, global::DRPC.Shared.Interface.IClientProcedureDeclarations>, global::UniNet.Core.Hosting.IUniNetClientSender");
             sb.AppendLine("    {");
+            // Single source of truth for the wire-13 entry floor: [netId 8][subId 1][methodId 4][len 4] = 17 B. Keep in sync
+            // with the writer that builds batches (NetworkServer.FlushBatch) — if the entry layout ever grows, both move.
+            sb.AppendLine("        private const int __UniNetBatchEntryMinBytes = 17;   // R1-F13 — minimum wire-13 entry size; sync with FlushBatch's entry layout");
             sb.AppendLine("        public UniNetClientHub(global::System.Func<global::DRPC.Shared.Network.HubBase, global::Communication.Shared.Sessions.ISession> sessionFactory) : base(sessionFactory)");
             sb.AppendLine("        {");
             sb.AppendLine("            MethodCallActions.Add(1, __Welcome_Requested);");
@@ -697,8 +750,13 @@ namespace UniNet.CodeGenerator
             sb.AppendLine($"            var c = {Env}.Client;");
             sb.AppendLine("            if (c == null || string.IsNullOrEmpty(c.SessionToken)) return;   // fresh connection — no resume (empty token = no session, ADR-0041)");
             sb.AppendLine($"            var w = {Writer}.Create();");
-            sb.AppendLine("            w.WriteString(c.SessionToken);   // ADR-0034/0041 — opaque token, never a counter");
-            sb.AppendLine("            var p10 = w.ToArray();");
+            sb.AppendLine("            byte[] p10;");
+            sb.AppendLine("            try");
+            sb.AppendLine("            {");
+            sb.AppendLine("                w.WriteString(c.SessionToken);   // ADR-0034/0041 — opaque token, never a counter");
+            sb.AppendLine("                p10 = w.ToArray();");
+            sb.AppendLine("            }");
+            sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Client?.TrafficStats.OnSent(p10.Length);");
             sb.AppendLine("            FireAndForget(SendRPC(10, p10, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
@@ -707,9 +765,14 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("        private void SendVersionDeclaration()");
             sb.AppendLine("        {");
             sb.AppendLine($"            var w = {Writer}.Create();");
-            sb.AppendLine($"            w.WriteString({Env}.LocalProtocolVersion ?? global::UniNet.Core.UniNetInfo.Version);");
-            sb.AppendLine($"            w.WriteString({Env}.LocalCredential ?? string.Empty);   // CON-002 — game credential; empty when unset");
-            sb.AppendLine("            var p7 = w.ToArray();");
+            sb.AppendLine("            byte[] p7;");
+            sb.AppendLine("            try");
+            sb.AppendLine("            {");
+            sb.AppendLine($"                w.WriteString({Env}.LocalProtocolVersion ?? global::UniNet.Core.UniNetInfo.Version);");
+            sb.AppendLine($"                w.WriteString({Env}.LocalCredential ?? string.Empty);   // CON-002 — game credential; empty when unset");
+            sb.AppendLine("                p7 = w.ToArray();");
+            sb.AppendLine("            }");
+            sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Client?.TrafficStats.OnSent(p7.Length);   // ADR-0029 — the declaration is a client send too");
             sb.AppendLine("            FireAndForget(SendRPC(7, p7, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
@@ -929,39 +992,66 @@ namespace UniNet.CodeGenerator
 
             // wire 13 — batched replication receiver: routes (netId, subId, methodId, payload) entries through the
             // global applier registry, so any assembly's copy can apply every registered type
+            // R1-F13 — one (offset,length) slice struct per entry instead of 4 parallel arrays + a payload copy each.
+            sb.AppendLine("        /// <summary>wire 13 — one batch entry as a slice of the received frame: no per-entry payload copy (R1-F13).</summary>");
+            sb.AppendLine("        private readonly struct __UniNetBatchEntry");
+            sb.AppendLine("        {");
+            sb.AppendLine("            public readonly ulong NetId;");
+            sb.AppendLine("            public readonly byte SubId;");
+            sb.AppendLine("            public readonly int MethodId;");
+            sb.AppendLine("            public readonly int Offset;");
+            sb.AppendLine("            public readonly int Length;");
+            sb.AppendLine("            public __UniNetBatchEntry(ulong netId, byte subId, int methodId, int offset, int length)");
+            sb.AppendLine("            {");
+            sb.AppendLine("                NetId = netId; SubId = subId; MethodId = methodId; Offset = offset; Length = length;");
+            sb.AppendLine("            }");
+            sb.AppendLine("        }");
+            sb.AppendLine();
             sb.AppendLine("        internal static " + TaskOfBytes + " __ReplicateBatch_Requested(long senderConnId, byte[] data)");
             sb.AppendLine("        {");
             sb.AppendLine("            try");
             sb.AppendLine("            {");
             sb.AppendLine($"                var r = new {Reader}(data);");
             sb.AppendLine("                int count = r.ReadUInt16();");
-            sb.AppendLine("                var netIds = new ulong[count];");
-            sb.AppendLine("                var subIds = new byte[count];");
-            sb.AppendLine("                var methodIds = new int[count];");
-            sb.AppendLine("                var payloads = new byte[count][];");
+            sb.AppendLine("                if (count > r.Remaining / __UniNetBatchEntryMinBytes)   // R1-F13 — a forged count dies BEFORE the array allocation instead of renting one from remote input");
+            sb.AppendLine("                    throw new global::System.IO.InvalidDataException(\"[UniNet] 배치 엔트리 개수가 남은 페이로드를 초과합니다\");");
+            sb.AppendLine("                var entries = new __UniNetBatchEntry[count];   // ONE struct array of (offset,length) slices — no 4 parallel arrays, no per-entry payload copy");
             sb.AppendLine("                for (int i = 0; i < count; i++)");
             sb.AppendLine("                {");
-            sb.AppendLine("                    netIds[i] = r.ReadUInt64();");
-            sb.AppendLine("                    subIds[i] = r.ReadByte();");
-            sb.AppendLine("                    methodIds[i] = r.ReadInt32();");
+            sb.AppendLine("                    ulong netId = r.ReadUInt64();");
+            sb.AppendLine("                    byte subId = r.ReadByte();");
+            sb.AppendLine("                    int methodId = r.ReadInt32();");
             sb.AppendLine("                    int len = r.ReadInt32();");
-            sb.AppendLine("                    payloads[i] = len > 0 ? r.ReadBytes(len).ToArray() : global::System.Array.Empty<byte>();");
+            sb.AppendLine("                    int offset = 0;");
+            sb.AppendLine("                    if (len > 0)");
+            sb.AppendLine("                    {");
+            sb.AppendLine("                        offset = data.Length - r.Remaining;   // payload start inside the ORIGINAL frame");
+            sb.AppendLine("                        r.ReadBytes(len);   // view only — advances and bounds-checks (EndOfStreamException on a forged length); the bytes are NOT copied");
+            sb.AppendLine("                    }");
+            sb.AppendLine("                    else len = 0;   // zero/negative length = an explicitly empty payload (the previous Array.Empty<byte>() contract)");
+            sb.AppendLine("                    entries[i] = new __UniNetBatchEntry(netId, subId, methodId, offset, len);");
             sb.AppendLine("                }");
+            sb.AppendLine("                // OWNERSHIP — the slices point INTO `data`, so the frame must outlive the main-queue hop: DRPC hands each");
+            sb.AppendLine("                // dispatch its own ProcedureCallRequestMessage.ParameterData, deserialized into a FRESH byte[] per message");
+            sb.AppendLine("                // (never a pooled or reused buffer), and nothing rewrites it after dispatch. Holding the reference here is");
+            sb.AppendLine("                // therefore safe, and it is what lets the per-entry copy go (R1-F13).");
+            sb.AppendLine("                var frame = data;");
             sb.AppendLine($"                {Env}.QueueOnMain(() =>");
             sb.AppendLine("                {");
             sb.AppendLine($"                    var client = {Env}.Client;");
-            sb.AppendLine("                    for (int i = 0; i < count; i++)");
+            sb.AppendLine("                    for (int i = 0; i < entries.Length; i++)");
             sb.AppendLine("                    {");
+            sb.AppendLine("                        var entry = entries[i];");
             sb.AppendLine("                        try");
             sb.AppendLine("                        {");
-            sb.AppendLine("                            var o = client?.Get(netIds[i], subIds[i]);");
-            sb.AppendLine("                            if (o == null || !global::UniNet.Core.Hosting.UniNetBatchRegistry.TryGet(methodIds[i], out var apply))   // FR-06 — no live object at the slot or unregistered methodId: observed, never a silent skip");
+            sb.AppendLine("                            var o = client?.Get(entry.NetId, entry.SubId);");
+            sb.AppendLine("                            if (o == null || !global::UniNet.Core.Hosting.UniNetBatchRegistry.TryGet(entry.MethodId, out var apply))   // FR-06 — no live object at the slot or unregistered methodId: observed, never a silent skip");
             sb.AppendLine("                            {");
             sb.AppendLine($"                                {Env}.CountDroppedReplicateEntry();");
             sb.AppendLine("                                continue;");
             sb.AppendLine("                            }");
-            sb.AppendLine("                            if (payloads[i].Length == 0) continue;   // an explicitly empty payload applies nothing");
-            sb.AppendLine("                            var rr = new " + Reader + "(payloads[i]);");
+            sb.AppendLine("                            if (entry.Length == 0) continue;   // an explicitly empty payload applies nothing");
+            sb.AppendLine("                            var rr = new " + Reader + "(new global::System.ReadOnlySpan<byte>(frame, entry.Offset, entry.Length));   // decode the slice in place — no copy");
             sb.AppendLine("                            apply(o, ref rr);");
             sb.AppendLine("                        }");
             sb.AppendLine("                        catch (global::System.Exception e) { UnityEngine.Debug.LogException(e); }   // version mismatch — protects the main-thread pump and the rest of the batch");
@@ -1263,25 +1353,29 @@ namespace UniNet.CodeGenerator
                     // argument encoder (shared by all RPC kinds)
                     sb.AppendLine($"        internal static byte[] __UniNetEncode_{rpc.Name}(ulong netId, byte subId{PrivateParamsSignature(rpc)})");
                     sb.AppendLine("        {");
-                    sb.AppendLine($"            var w = {Writer}.Create();");
-                    sb.AppendLine("            w.WriteUInt64(netId);");
-                    sb.AppendLine("            w.WriteByte(subId);");
+                    sb.AppendLine($"            var w = {Writer}.Create();");   // R1-F09 — pooled writer: try/finally below (the codecs take it by ref — CS1657 forbids using var here)
+                    sb.AppendLine("            try");
+                    sb.AppendLine("            {");
+                    sb.AppendLine("                w.WriteUInt64(netId);");
+                    sb.AppendLine("                w.WriteByte(subId);");
                     var argIndex = 0;
                     foreach (var p in rpc.Parameters)
                     {
                         string alias = ArgAlias(argIndex++);   // F13 — private surface parameter, never the user's name
                         if (p.IsMessage)
-                            sb.AppendLine($"            global::MessageProtocol.Serialize.MessageSerializer.SerializeToWriter({alias}, ref w);   // [Message] — includes the MessageId header (polymorphism)");
+                            sb.AppendLine($"                global::MessageProtocol.Serialize.MessageSerializer.SerializeToWriter({alias}, ref w);   // [Message] — includes the MessageId header (polymorphism)");
                         else
                         {
                             // GEN-004 — Vector/Quaternion/1-D collection args emit multi-statement codecs (EmitArgWrite)
                             var writes = EmitArgWrite(p.Type, alias)
                                 ?? throw new System.InvalidOperationException($"generator bug: unsupported RPC argument '{p.Type.ToDisplayString()}' reached emit — the Parser's IsRpcArgSupported gate missed it");
                             foreach (var stmt in writes)
-                                sb.AppendLine("            " + stmt);
+                                sb.AppendLine("                " + stmt);
                         }
                     }
-                    sb.AppendLine("            return w.ToArray();");
+                    sb.AppendLine("                return w.ToArray();");
+                    sb.AppendLine("            }");
+                    sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)");
                     sb.AppendLine("        }");
                     sb.AppendLine();
 
@@ -1465,39 +1559,47 @@ sb.AppendLine("        }");
                     }
                     sb.AppendLine("            mask &= includeMask;   // per-audience condition (OwnerOnly/SkipOwner) + InitialOnly excluded");
                     sb.AppendLine("            if (mask == 0) return null;");
-                    sb.AppendLine($"            var w = {Writer}.Create();");
-                    sb.AppendLine("            w.WriteUInt32(mask);");
+                    sb.AppendLine($"            var w = {Writer}.Create();");   // R1-F09 — pooled writer: try/finally below (the codecs take it by ref — CS1657 forbids using var here)
+                    sb.AppendLine("            try");
+                    sb.AppendLine("            {");
+                    sb.AppendLine("                w.WriteUInt32(mask);");
                     foreach (var f in m.ReplicatedFields)
                     {
                         if (f.IsCollection)
-                            sb.AppendLine($"            if ((mask & {1u << f.Index}u) != 0) __UniNetCollWrite_{f.Name}(ref w, o.{f.Name}, seen != null && seen.Length > {f.Index} ? seen[{f.Index}] : null);   // FastArray element delta (ADR-0020)");
+                            sb.AppendLine($"                if ((mask & {1u << f.Index}u) != 0) __UniNetCollWrite_{f.Name}(ref w, o.{f.Name}, seen != null && seen.Length > {f.Index} ? seen[{f.Index}] : null);   // FastArray element delta (ADR-0020)");
                         else if (f.SerializerType != null)
-                            sb.AppendLine($"            if ((mask & {1u << f.Index}u) != 0) {f.SerializerType}.Write(ref w, o.{f.Name});   // custom serializer — user wire format");
+                            sb.AppendLine($"                if ((mask & {1u << f.Index}u) != 0) {f.SerializerType}.Write(ref w, o.{f.Name});   // custom serializer — user wire format");
                         else if (f.IsMessage)
-                            sb.AppendLine($"            if ((mask & {1u << f.Index}u) != 0) global::MessageProtocol.Serialize.MessageSerializer.SerializeToWriter(o.{f.Name}, ref w);");
+                            sb.AppendLine($"                if ((mask & {1u << f.Index}u) != 0) global::MessageProtocol.Serialize.MessageSerializer.SerializeToWriter(o.{f.Name}, ref w);");
                         else
-                            sb.AppendLine($"            if ((mask & {1u << f.Index}u) != 0) w.{WriteCall(f.Type)}(" + WriteValue(f.Type, "o." + f.Name) + ");");
+                            sb.AppendLine($"                if ((mask & {1u << f.Index}u) != 0) w.{WriteCall(f.Type)}(" + WriteValue(f.Type, "o." + f.Name) + ");");
                     }
-                    sb.AppendLine("            return w.ToArray();");
+                    sb.AppendLine("                return w.ToArray();");
+                    sb.AppendLine("            }");
+                    sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)");
                     sb.AppendLine("        }");
                     sb.AppendLine();
                     sb.AppendLine($"        internal static byte[] __UniNetWriteFull({m.Name} o, uint includeMask)");
                     sb.AppendLine("        {");
                     sb.AppendLine("            if (includeMask == 0) return null;");
-                    sb.AppendLine($"            var w = {Writer}.Create();");
-                    sb.AppendLine("            w.WriteUInt32(includeMask);");
+                    sb.AppendLine($"            var w = {Writer}.Create();");   // R1-F09 — pooled writer: try/finally below (the codecs take it by ref — CS1657 forbids using var here)
+                    sb.AppendLine("            try");
+                    sb.AppendLine("            {");
+                    sb.AppendLine("                w.WriteUInt32(includeMask);");
                     foreach (var f in m.ReplicatedFields)
                     {
                         if (f.IsCollection)
-                            sb.AppendLine($"            if ((includeMask & {1u << f.Index}u) != 0) __UniNetCollWriteFull_{f.Name}(ref w, o.{f.Name});   // FastArray full state (ADR-0020)");
+                            sb.AppendLine($"                if ((includeMask & {1u << f.Index}u) != 0) __UniNetCollWriteFull_{f.Name}(ref w, o.{f.Name});   // FastArray full state (ADR-0020)");
                         else if (f.SerializerType != null)
-                            sb.AppendLine($"            if ((includeMask & {1u << f.Index}u) != 0) {f.SerializerType}.Write(ref w, o.{f.Name});   // custom serializer — user wire format");
+                            sb.AppendLine($"                if ((includeMask & {1u << f.Index}u) != 0) {f.SerializerType}.Write(ref w, o.{f.Name});   // custom serializer — user wire format");
                         else if (f.IsMessage)
-                            sb.AppendLine($"            if ((includeMask & {1u << f.Index}u) != 0) global::MessageProtocol.Serialize.MessageSerializer.SerializeToWriter(o.{f.Name}, ref w);");
+                            sb.AppendLine($"                if ((includeMask & {1u << f.Index}u) != 0) global::MessageProtocol.Serialize.MessageSerializer.SerializeToWriter(o.{f.Name}, ref w);");
                         else
-                            sb.AppendLine($"            if ((includeMask & {1u << f.Index}u) != 0) w.{WriteCall(f.Type)}(" + WriteValue(f.Type, "o." + f.Name) + ");");
+                            sb.AppendLine($"                if ((includeMask & {1u << f.Index}u) != 0) w.{WriteCall(f.Type)}(" + WriteValue(f.Type, "o." + f.Name) + ");");
                     }
-                    sb.AppendLine("            return w.ToArray();");
+                    sb.AppendLine("                return w.ToArray();");
+                    sb.AppendLine("            }");
+                    sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)");
                     sb.AppendLine("        }");
                     sb.AppendLine();
                     sb.AppendLine($"        internal static void __UniNetApplyIn({m.Name} o, ref global::MessageProtocol.Serialize.MessageBufferReader reader)");

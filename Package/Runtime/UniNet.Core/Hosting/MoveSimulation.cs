@@ -131,8 +131,13 @@ namespace UniNet.Core.Hosting
         byte[] INetworkMoveSimulation.PredictStep(uint seq, ref float x, ref float y, ref float z)
         {
             var w = MessageBufferWriter.Create();
-            _writeInput(ref w, in _input);
-            byte[] payload = w.ToArray();   // fresh exact-size array — safe to hand to the async send path
+            byte[] payload;
+            try
+            {
+                _writeInput(ref w, in _input);   // ref — CS1657 rules out `using var`, so the finally returns the pooled buffer
+                payload = w.ToArray();   // fresh exact-size array — safe to hand to the async send path
+            }
+            finally { w.Dispose(); }
 
             _step(ref _state, ref x, ref y, ref z, in _input, StepIntervalSeconds);
 
@@ -259,8 +264,12 @@ namespace UniNet.Core.Hosting
         byte[] INetworkMoveSimulation.WriteState()
         {
             var w = MessageBufferWriter.Create();
-            _writeState(ref w, in _state);
-            return w.ToArray();
+            try
+            {
+                _writeState(ref w, in _state);
+                return w.ToArray();
+            }
+            finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)
         }
 
         private void RestoreStateCore(byte[] blob)
@@ -346,8 +355,13 @@ namespace UniNet.Core.Hosting
             if (serverState == null || serverState.Length == 0)
                 return EqualityComparer<TState>.Default.Equals(_hState[idx], default);
             var w = MessageBufferWriter.Create();
-            _writeState(ref w, in _hState[idx]);
-            byte[] local = w.ToArray();
+            byte[] local;
+            try
+            {
+                _writeState(ref w, in _hState[idx]);
+                local = w.ToArray();
+            }
+            finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)
             if (local.Length != serverState.Length) return false;
             for (int i = 0; i < local.Length; i++)
                 if (local[i] != serverState[i]) return false;

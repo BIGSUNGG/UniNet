@@ -221,8 +221,13 @@ namespace UniNet.Core.Hosting
                 _resumeRetryNextSendAt = now + 0.5;
             }
             var w = MessageProtocol.Serialize.MessageBufferWriter.Create();
-            w.WriteString(token);
-            byte[] payload = w.ToArray();
+            byte[] payload;
+            try
+            {
+                w.WriteString(token);
+                payload = w.ToArray();
+            }
+            finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)
             sender.UniNetSend(10, payload, global::DRPC.RpcDeliveryMode.ReliableOrdered);   // same wire-10 envelope as the hub's initial request
         }
     }
