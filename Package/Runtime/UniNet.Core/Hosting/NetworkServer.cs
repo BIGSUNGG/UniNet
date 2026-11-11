@@ -20,13 +20,19 @@ namespace UniNet.Core.Hosting
         private readonly Dictionary<ulong, ServerObjectEntry> _objects = new();
         private readonly List<ServerConnection> _connections = new();
 
-        // R1-F12 — the published read-only view of _connections. Republished (never mutated in place) only when the registry
-        // changes — attach, admission rollback, detach — all under _gate. A reader therefore gets the set as of the moment it
-        // read the field without taking the lock or copying the list, and a caller holding an older snapshot keeps seeing the
-        // set it captured (the same point-in-time contract the previous per-call copy had). volatile: the array and the
-        // wrapper are fully built before the reference is published, so a lock-free reader never observes a partial list.
+        // R1-F12 — the published read-only view of _connections. Rebuilt (never mutated in place) when the registry changed —
+        // attach, admission rollback, detach — all under _gate. A reader therefore gets the set as of the moment it read the
+        // field without a copy of the list, and a caller holding an older snapshot keeps seeing the set it captured (the same
+        // point-in-time contract the previous per-call copy had). volatile: the array and the wrapper are fully built before the
+        // reference is published, so a lock-free reader never observes a partial list.
         private volatile ReadOnlyCollection<ServerConnection> _connectionsSnapshot
             = Array.AsReadOnly(Array.Empty<ServerConnection>());
+
+        // R2-F07 — every registry change marks the published view stale (under _gate) instead of rebuilding it on the spot:
+        // an attach / admission-rollback / detach burst inside one tick then costs ONE O(C) array build on the next read
+        // instead of one per event. The new view is stored BEFORE this flag clears, so a reader that observes it clear
+        // also observes that view (the previous array is never mutated — the "immutable after publish" contract is intact).
+        private volatile bool _connectionsSnapshotStale;
         private long _nextConnId = 1;
         private ulong _nextDynamicNetId = 1;
         private int _rrCursor;
@@ -41,6 +47,13 @@ namespace UniNet.Core.Hosting
         private readonly List<DeferredDelta> _queue = new();
         private readonly List<DeferredDelta> _pending = new();
         private readonly Dictionary<(ulong NetId, byte SubId), double> _queuedPriorities = new();
+
+        // R2-F05 — (NetId, SubId) → the ONE queued entry for that key. Maintained in exact lock-step with _queue on
+        // every add / in-place replace / removal, so the FR-06 ordering check and the coalescing lookup are O(1) instead
+        // of a scan over the (≤ MaxDeferredDeltas) queue per candidate — the old scans ran once per _pending item on every
+        // tick and once per deferral, i.e. precisely under the overload they were meant to survive. LOOKUP ONLY: _queue
+        // alone still owns FIFO position, Seq/priority drain order, the per-key coalescing invariant, and the cap.
+        private readonly Dictionary<(ulong NetId, byte SubId), DeferredDelta> _queueByKey = new();
 
         // R1-F12 — the tick's send order (higher effective priority first, oldest Seq first on a tie) as a NON-capturing
         // comparison over fields stamped on the candidate itself: the previous inline lambda allocated a closure every tick
@@ -739,6 +752,21 @@ namespace UniNet.Core.Hosting
             lock (_gate) return _objects.TryGetValue(netId, out var e) ? e : null;
         }
 
+        /// <summary>
+        /// R2-F06 — lock-free registry read for the replication tick (main thread only). The tick used to take the
+        /// process-wide <see cref="_gate"/> once per candidate (2000 candidates = 2000 acquisitions a tick) and contend
+        /// with the DRPC dispatch thread's <see cref="Get(ulong)"/>/<see cref="GetEntry"/> lookups.
+        /// Safe because every <c>_objects</c> mutation goes through <see cref="RegisterSceneObject"/>
+        /// (<c>NetworkBehaviour.RegisterAllToServer</c> — startup and the scene-load hook),
+        /// <see cref="RegisterDynamicObject"/> (Unity <c>Instantiate</c> spawn path) and <see cref="DestroyObject"/>
+        /// (driver-Update sweeps, lifecycle events, scene unload) — all main-thread paths, documented as such on the
+        /// destroy/spawn contracts — while the tick itself is main-thread only. The gate therefore only arbitrates
+        /// off-main READERS against those writers, which is why the public lookup keeps it: an off-main caller must never
+        /// observe a half-built entry table, and the tick can never race a writer because both live on the main thread.
+        /// </summary>
+        private ServerObjectEntry TryGetEntryNoLock(ulong netId)
+            => _objects.TryGetValue(netId, out var e) ? e : null;
+
         /// <summary>Enumerates all registered server-side objects (for the driver tick, copied inside the lock).</summary>
         public IReadOnlyList<(ulong NetId, ServerObjectEntry Entry)> SnapshotObjects()
         {
@@ -771,7 +799,7 @@ namespace UniNet.Core.Hosting
                 // callback, even when version checking itself is inactive: the declaration is the only moment the
                 // credential arrives, so waiting for it is what makes the gate reachable on every connection.
                 _connections.Add(conn);
-                PublishConnectionsSnapshot();   // R1-F12 — the registry changed; tick readers get a new immutable view
+                InvalidateConnectionsSnapshot();   // R1-F12/R2-F07 — the registry changed; the next reader rebuilds the view
                 _connById[conn.ConnId] = conn;   // pre-auth hardening — dispatch-thread O(1) lookup index (re-assignment is harmless)
                 var connId = conn.ConnId;
                 var sessionToken = conn.SessionToken;
@@ -786,7 +814,7 @@ namespace UniNet.Core.Hosting
                 // F12 — reject admission at capacity or while reserved cleanup is backlogged (even if normal work made room).
                 // Roll the registration back completely (no half-attached residue) while still under the gate.
                 _connections.RemoveAt(_connections.Count - 1);
-                PublishConnectionsSnapshot();   // R1-F12 — rollback republishes so the view drops the rejected connection again. A lock-free reader can glimpse it inside this same gate section (add-publish → rollback); the publish must precede the admission enqueue, because the queued post-approval work reads the snapshot on the main thread
+                InvalidateConnectionsSnapshot();   // R1-F12/R2-F07 — rollback marks the view stale so the next read drops the rejected connection. The mark is made inside this gate section and BEFORE the admission enqueue, because the queued post-approval work reads the snapshot on the main thread — and the read itself publishes the pending state, so neither the rejected connection nor the intermediate add-then-rollback state is ever observable
                 _connById.TryRemove(conn.ConnId, out _);
                 _approvedConns.TryRemove(conn.ConnId, out _);
                 channel.UniNetConnId = 0;
@@ -883,7 +911,7 @@ namespace UniNet.Core.Hosting
                         _approvedConns.TryRemove(conn.ConnId, out _);   // CON-001 — the approval index dies with the connection (unknown → unapproved)
                         _connById.TryRemove(conn.ConnId, out _);   // pre-auth hardening — the dispatch index dies with the connection HERE (same visibility as the _connections removal below; the cleanup lambda runs a queue hop later)
                         _connections.RemoveAt(i);
-                        PublishConnectionsSnapshot();   // R1-F12 — same visibility as the removal: the departed connection is gone from the snapshot immediately
+                        InvalidateConnectionsSnapshot();   // R1-F12/R2-F07 — same visibility as the removal: the next read no longer returns the departed connection
                         bool wasApproved = conn.VersionApproved;   // CON-001 — a never-approved connection never surfaced to the game (no event, no grace session); it owns nothing
                         Action cleanup = () =>
                         {
@@ -944,13 +972,34 @@ namespace UniNet.Core.Hosting
         /// <summary>
         /// List of live connections — an immutable snapshot of the registry. While the registry is unchanged every call returns
         /// the SAME instance (R1-F12: no lock, no allocation on the tick hot path); an attach/detach publishes a new one and the
-        /// snapshot a caller already holds is never modified.
+        /// snapshot a caller already holds is never modified. R2-F07 — the publish is coalesced: a registry change only marks the
+        /// view stale and the first read afterwards rebuilds it, so N connection events between two reads cost one O(C) build.
         /// </summary>
-        public IReadOnlyList<ServerConnection> SnapshotConnections() => _connectionsSnapshot;
+        public IReadOnlyList<ServerConnection> SnapshotConnections()
+        {
+            if (_connectionsSnapshotStale) PublishConnectionsSnapshot();   // cold path only — a steady tick never enters it
+            return _connectionsSnapshot;
+        }
 
-        /// <summary>R1-F12 — republishes the immutable connection snapshot after a registry change (caller holds _gate).</summary>
+        /// <summary>R2-F07 — marks the published view stale after a registry change (caller holds _gate). The republish is
+        /// deferred to the next <see cref="SnapshotConnections"/> read. The mark happens inside the same gate section as the
+        /// registry change and before any admission/cleanup work is queued, so a reader that runs after that work is enqueued
+        /// publishes the state that was current when it was enqueued (the CON-001 post-approval tail reads through
+        /// <see cref="SnapshotConnections"/>) — and a reader can no longer glimpse the intermediate add-then-rollback state.</summary>
+        private void InvalidateConnectionsSnapshot() => _connectionsSnapshotStale = true;
+
+        /// <summary>R1-F12/R2-F07 — publishes the pending registry state as a new immutable view. Idempotent and reentrant
+        /// (the gate is a reentrant Monitor, so a caller already holding it is fine); the field is written BEFORE the stale
+        /// flag clears, so a lock-free reader can never pair a clear flag with the previous view.</summary>
         private void PublishConnectionsSnapshot()
-            => _connectionsSnapshot = Array.AsReadOnly(_connections.ToArray());
+        {
+            lock (_gate)
+            {
+                if (!_connectionsSnapshotStale) return;
+                _connectionsSnapshot = Array.AsReadOnly(_connections.ToArray());
+                _connectionsSnapshotStale = false;
+            }
+        }
 
         /// <summary>Applies a client's version declaration (ADR-0028 wire 7 — generated server hub) without a game credential.
         /// Kept for public-API compatibility (pre-CON-002 generated hubs and manual callers); the credential reads as empty.</summary>
@@ -2167,13 +2216,18 @@ namespace UniNet.Core.Hosting
 
                 foreach (var item in _queue) item.Queued = false;
                 _queue.Clear();
+                _queueByKey.Clear();   // R2-F05 — the queued entries are candidates again; a re-deferral re-registers its key
                 _typeBudgetLeft.Clear();   // refill per-type channel budgets — left empty in immediate mode (no budget policy)
                 if (timed)
                     foreach (var kv in _channelBudgets) _typeBudgetLeft[kv.Key] = kv.Value;
 
                 foreach (var item in _pending)
                 {
-                    var entry = GetEntry(item.NetId);
+                    // R2-F06 — lock-free registry read: the tick runs on the main thread and every _objects mutation
+                    // (RegisterSceneObject / RegisterDynamicObject / DestroyObject) is reachable only from main-thread
+                    // paths, so contending on _gate per candidate (2000 locks a tick, against the DRPC dispatch thread's
+                    // Get/GetEntry) bought nothing. The public GetEntry keeps its lock for the off-main callers.
+                    var entry = TryGetEntryNoLock(item.NetId);
                     if (entry == null) { item.ReleaseRecipients(); continue; }   // destroyed mid-tick — drop the deferral
 
                     var entryPolicy = entry.Instance as IUniNetReplicationPolicy;
@@ -2288,14 +2342,9 @@ namespace UniNet.Core.Hosting
         /// nobody entitled to the state loses it. Keeps the deferred queue FINITE under sustained overload (bounded by
         /// distinct sub-objects, not by time).
         /// </summary>
-        /// <summary>FR-06 — whether the deferred queue already holds an entry for this (NetId, SubId) key. The queue is
-        /// coalesced per key, so this scan is bounded by the number of DISTINCT starved subs (≤ <see cref="MaxDeferredDeltas"/>).</summary>
-        private bool QueueHoldsKey(ulong netId, byte subId)
-        {
-            for (int i = 0; i < _queue.Count; i++)
-                if (_queue[i].NetId == netId && _queue[i].SubId == subId) return true;
-            return false;
-        }
+        /// <summary>FR-06 — whether the deferred queue already holds an entry for this (NetId, SubId) key. R2-F05 — the
+        /// queue is coalesced per key and indexed by it, so this is a hash probe, not a scan of the queue.</summary>
+        private bool QueueHoldsKey(ulong netId, byte subId) => _queueByKey.ContainsKey((netId, subId));
 
         private void DeferDelta(DeferredDelta item, ServerObjectEntry entry, IReadOnlyList<ServerConnection> connections, ref long[] recipientIds)
         {
@@ -2309,10 +2358,11 @@ namespace UniNet.Core.Hosting
                 }
                 item.Recipients = recipientIds;
             }
-            for (int i = _queue.Count - 1; i >= 0; i--)
+            var key = (item.NetId, item.SubId);
+            if (_queueByKey.TryGetValue(key, out var held))
             {
-                var held = _queue[i];
-                if (held.NetId != item.NetId || held.SubId != item.SubId) continue;
+                // R2-F05 — the index names the ONE retained entry for this key (the queue is coalesced per key, so the
+                // previous reverse scan only ever found this same instance).
                 if (CoalesceIntoHeld(held, entry))
                 {
                     held.ForceReliable |= item.ForceReliable;   // a reliable flush/baseline subsumed into a held delta keeps riding the reliable batch
@@ -2338,12 +2388,19 @@ namespace UniNet.Core.Hosting
                     ForceSendHeld(item, entry, connections);   // the incoming candidate is the older one (a re-processed queue entry) — drain it, keep held
                     return;
                 }
-                _queue[i] = item;   // replace in place — FIFO position preserved; held (older) is evicted below
+                // Replace in place — FIFO position preserved; held (older) is evicted below. The index is repointed BEFORE
+                // the force-send so it can never name an evicted entry. The position lookup is the one remaining linear
+                // step and only on this rare fallback (a faulted serializer view or an all-empty rewrite).
+                _queueByKey[key] = item;
+                int position = _queue.IndexOf(held);   // reference equality — held is the queued instance itself
+                if (position >= 0) _queue[position] = item;
+                else _queue.Add(item);   // defensive: never drop a queued candidate from the FIFO on an index mismatch
                 item.Queued = true;
                 ForceSendHeld(held, entry, connections);
                 return;
             }
             _queue.Add(item);
+            _queueByKey[key] = item;
             item.Queued = true;
         }
 
@@ -2437,16 +2494,24 @@ namespace UniNet.Core.Hosting
         private void InvalidateDeferredRecipient(ulong? netId, long connId)
         {
             // ponytail: scan on baseline/relevance changes; index by netId if transition churn makes this hot.
-            for (int i = _queue.Count - 1; i >= 0; i--)
+            // R2-F05 — one compacting pass instead of "RemoveAt inside a backward walk": every prune used to shift the
+            // whole tail, so a burst of (object × connection) exit transitions cost O(D²). Survivors move down once and
+            // the key index drops exactly the pruned entries (the per-connId reverse index that would make the netId
+            // case O(1) would cost O(recipients) on every deferral — the wrong trade for a ≤1024-entry queue).
+            int keep = 0;
+            for (int i = 0; i < _queue.Count; i++)
             {
                 var item = _queue[i];
-                if (netId.HasValue && item.NetId != netId.Value) continue;
+                if (netId.HasValue && item.NetId != netId.Value) { _queue[keep++] = item; continue; }
                 item.RemoveRecipient(connId);
-                if (item.HasRecipients()) continue;
-                _queue.RemoveAt(i);
+                if (item.HasRecipients()) { _queue[keep++] = item; continue; }
+                var key = (item.NetId, item.SubId);
+                if (_queueByKey.TryGetValue(key, out var mapped) && ReferenceEquals(mapped, item))
+                    _queueByKey.Remove(key);
                 item.Queued = false;
                 item.ReleaseRecipients();
             }
+            if (keep < _queue.Count) _queue.RemoveRange(keep, _queue.Count - keep);
         }
 
         private ulong[] CaptureRelevanceOverflow(int connectionCount)

@@ -92,6 +92,70 @@ namespace UniNet.Tests
             }
         }
 
+        /// <summary>
+        /// R2-F05 — the deferred queue is indexed by (NetId, SubId). This pins the behavior the index must NOT change: one
+        /// key rewritten on three consecutive overloaded ticks stays a SINGLE queued entry carrying the latest full state,
+        /// and two distinct queued keys leave the queue in Seq order (oldest first).
+        /// </summary>
+        [Test]
+        public void 같은_키_3연속_변경은_큐_1건으로_병합되고_서로_다른_키는_Seq_순서로_배출된다()
+        {
+            var server = new NetworkServer();
+            var drain = ReplicationTestSupport.RegisterScene<UnreliableDuo>(server, "r2f05-drain");
+            var merged = ReplicationTestSupport.RegisterScene<UnreliableDuo>(server, "r2f05-merged");
+            var other = ReplicationTestSupport.RegisterScene<UnreliableDuo>(server, "r2f05-other");
+            drain.NetworkUpdateFrequencyHz = 0;   // produce a delta every tick — full control of the overload
+            merged.NetworkUpdateFrequencyHz = 0;
+            other.NetworkUpdateFrequencyHz = 0;
+            drain.NetworkPriority = 100f;   // always wins the budget, so the other two keys stay queued while they change
+            var (_, ch) = Setup(server);
+
+            var remote = MakeRemote<UnreliableDuo>("r2f05-remote");
+            var handler = UniNetTypeRegistry.Find(typeof(UnreliableDuo));
+            handler.InitClientSnapshot(remote);
+            try
+            {
+                server.ReplicationBudgetPerTickBytes = 12;   // one two-int delta fits per tick
+                drain.FieldA = 1; drain.FieldB = 1;
+                merged.FieldA = 1; merged.FieldB = 1;
+                other.FieldA = 1; other.FieldB = 1;
+                server.TickReplication(server.SnapshotObjects(), 1.0);
+                Assert.AreEqual(1, ch.Replicates.Count, "예산 12바이트 — 최우선 오브젝트 1건만 전송");
+                Assert.AreEqual(2, server.DeferredSendCount, "나머지 두 키가 연기 큐에 들어간다");
+
+                long coalescedBefore = server.DeferredCoalescedCount;
+                for (int t = 2; t <= 4; t++)   // 같은 키를 3틱 연속 변경
+                {
+                    drain.FieldA = t; drain.FieldB = t;   // 예산을 계속 소진시켜 두 키를 큐에 붙잡아 둔다
+                    merged.FieldA = t; merged.FieldB = t;   // 같은 키의 연속 변경 — 항목이 늘지 않고 병합되어야 한다
+                    server.TickReplication(server.SnapshotObjects(), 1.0 + t / 10.0);
+                    Assert.AreEqual(2, server.DeferredSendCount,
+                        "변경이 이어져도 연기 큐는 키당 1건 — 3연속 변경이 항목을 늘리지 않는다");
+                }
+                Assert.Greater(server.DeferredCoalescedCount, coalescedBefore, "재변경은 기존 항목으로 병합되었다");
+
+                server.ReplicationBudgetPerTickBytes = 0;   // 예산 개방 — 예산 무제한이면 적체가 전부 배출된다
+                int before = ch.Replicates.Count;
+                server.TickReplication(server.SnapshotObjects(), 2.0);
+                Assert.AreEqual(0, server.DeferredSendCount, "예산 개방 틱에 적체는 완전히 드레인된다");
+                Assert.AreEqual(before + 2, ch.Replicates.Count, "큐에 남은 두 키가 이번 틱에 함께 배출된다");
+                Assert.AreEqual(merged.NetId, ch.Replicates[before].netId, "먼저 연기된 키(작은 Seq)가 먼저 나간다");
+                Assert.AreEqual(other.NetId, ch.Replicates[before + 1].netId, "다른 키가 뒤따른다 — Seq 순서 유지");
+
+                ApplyAll(ch, merged.NetId, handler, remote);
+                Assert.AreEqual(4, remote.FieldA, "병합된 항목은 마지막 변경(4)의 최신 값으로 수렴한다");
+                Assert.AreEqual(4, remote.FieldB, "두 필드 모두 최신 권위 값");
+            }
+            finally
+            {
+                server.ReplicationBudgetPerTickBytes = 0;
+                Object.DestroyImmediate(remote.gameObject);
+                Object.DestroyImmediate(drain.gameObject);
+                Object.DestroyImmediate(merged.gameObject);
+                Object.DestroyImmediate(other.gameObject);
+            }
+        }
+
         [Test]
         public void FastArray_변경도_적체_병합_후_최신_전체로_수렴한다()
         {
