@@ -200,6 +200,16 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 - **부수 개선**: 테스트 전용 내부 시임 `ClosedResumeTokenCount` 제거 — 프루닝 계약을 행동(`UnknownToken` → `SessionNotFound`)으로만 검증(내부 표면 감소, 커버리지 유지).
 - **도구 오탐 지속**: pi-lens가 신규 멤버를 "정의 없음"으로 반복 보고하나 **전체 재빌드(`dotnet build Sandbox/UniNet.Tests.EditMode.csproj -t:Rebuild`) 오류 0**으로 반증된다. 존재하는 API를 분석기 스냅숏에 맞춰 제거하지 않는다.
 
+### 라운드 7 (2026-11-11)
+
+| 관점 | 판정 | 신규 |
+| --- | --- | --- |
+| 보안 | **CLEAN** | 0 |
+| 속도 | 실질 0 · MINOR 1(의미 변경 필요 → DECIDE) | 1 |
+| 구조 | **CLEAN** (문구 1건 즉시 수정) | 0 |
+
+**DECIDE 등재:** R1-D07 — FR-02 베이스라인 틱에 같은 sub·같은 수신자에게 full과 델타가 **둘 다** 큐잉되어 직렬화 3회·중복 바이트가 발생한다(`NetworkServer.cs:2184-2190`). 제거하려면 "베이스라인 전송이 스냅숏을 전진시킨다"는 의미 변경이 필요해 자동 수정 대상이 아니다.
+
 ## 2. FIX
 
 - [ ] **F-D02** — (사전 승인 D02) `NetworkServer.AllClientsSceneLoaded`를 다른 수명주기 이벤트와 같은 구독자별 예외 격리·로그 계약으로 통일한다. 첫 구독자가 throw해도 뒤 구독자를 실행하고, `CheckSceneGate`가 finally에서 실행될 때 기존 `RunPostSceneReady`/`ClientConnected` 예외를 가리지 않게 한다. 호출자에게 전파되는 예외 의미의 변화는 feature·README·SKILL에 문서화한다.
