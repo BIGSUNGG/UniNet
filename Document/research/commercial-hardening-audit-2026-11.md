@@ -83,17 +83,19 @@ goal `20261110140734-b58vqh`의 원장이다. 보안·속도·구조(확장성·
 | 묶음 | 범위 | 상태 | 증거 |
 | --- | --- | --- | --- |
 | S | R1-F01~F08, R1-F24 | **완료 · 커밋됨** (`bfd324e`, 단언 보강 `cf4a429`) | 생성기 59/59 ×2경로(`Builds/gen-tests-r1s3.log`), EditMode 356/355/0/1(`Builds/tests-editmode-r1s2.xml`), PlayMode 52/52 ×2(`Builds/gates-pm5.status`·`Builds/gates-pm6.status`), 2proc CLIENT/SERVER EXIT=0·score=89 |
-| P | R1-F09~F15 | **P1(F09·F13·F14) 구현 완료·게이트 재확인 중**, F10·F11·F12·F15 미착수 | `Builds/gen-tests-p1c.log`, `Builds/tests-editmode-p1b.xml` |
+| P | R1-F09~F15 | **P1(F09·F13·F14) 완료 `861cd85`** · P2(F10·F11·F12·F15) 미착수 | `Builds/gen-tests-p1c.log`, `Builds/tests-editmode-p1b.xml`, `Builds/gates-p1e.status` |
 | T | R1-F16~F21 | 미착수 | — |
 | D | R1-F22~F23 | 미착수(보안 파괴 변경 — 기본값 의미 변경은 원장 정책상 허용 범위) | — |
 
-**P1 묶음(R1-F09·F13·F14) — 구현 완료, PlayMode 게이트 재확인 중(미커밋):** writer 풀 반납 22곳(`try/finally`), wire-13 배치 수신을 `(offset,length)` 슬라이스 struct 1배열로 재작성(엔트리별 `ReadBytes().ToArray()` 제거 — 상류 소스로 확인: `DS_MessageProtocol/Source/MessageProtocol.Core/Serialize/MessageBufferReader.cs:137` `public ReadOnlySpan<byte> ReadBytes(int length)` = 복사 없는 뷰, `MessageBufferWriter.cs:354` `Dispose()`가 `ArrayPool<byte>.Shared.Return`), 위조 `count` 선검사(상수 `__UniNetBatchEntryMinBytes`). 증거: 생성기 61/61 ×2경로(`Builds/gen-tests-p1c.log`), EditMode 357/356/0/1(`Builds/tests-editmode-p1b.xml`), 2proc EXIT 0 ×2·score=89. **PlayMode 변동성 관측:** p1 52/52 → p1b 1실패(`ConnectionApprovalPlayTests` 승인 대기 5s 초과) → p1c 52/52 → p1d 4실패(전부 `대기 시간 초과`, 실행 125s로 평소 2.5배). 로그에 `address already in use` 0건, `ArrayPool`/`InvalidDataException` 신호 0건, 새 드롭 카운터의 핸드셰이크 트래픽 드롭 흔적 없음(관측된 것은 기대된 버전 불일치 1건·레이트리밋 드롭 1건). 같은 머신에서 다른 Unity 에디터(ck-darkness, 6000.3.14f1)가 동시 실행 중이었다 — 실세션 테스트의 고정 대기(5s)가 부하에 취약한 것이 유력하나 **아직 확정 아님**. 다음 조치: 조용한 머신에서 PlayMode 2연속 클린 확인 후 커밋, 계속 재현되면 P1을 되돌려(S만 유지) 5회 비교로 인과 확정.
+**P1 묶음(R1-F09·F13·F14) — 완료 · 커밋됨(`861cd85`):** writer 풀 반납 22곳(`try/finally`), wire-13 배치 수신을 `(offset,length)` 슬라이스 struct 1배열로 재작성(엔트리별 `ReadBytes().ToArray()` 제거 — 상류 소스로 확인: `DS_MessageProtocol/Source/MessageProtocol.Core/Serialize/MessageBufferReader.cs:137` `public ReadOnlySpan<byte> ReadBytes(int length)` = 복사 없는 뷰, `MessageBufferWriter.cs:354` `Dispose()`가 `ArrayPool<byte>.Shared.Return`), 위조 `count` 선검사(상수 `__UniNetBatchEntryMinBytes`). 증거: 생성기 61/61 ×2경로(`Builds/gen-tests-p1c.log`), EditMode 357/356/0/1(`Builds/tests-editmode-p1b.xml`), 2proc EXIT 0 ×2·score=89. **PlayMode 변동성 관측:** p1 52/52 → p1b 1실패(`ConnectionApprovalPlayTests` 승인 대기 5s 초과) → p1c 52/52 → p1d 4실패(전부 `대기 시간 초과`, 실행 125s로 평소 2.5배). 로그에 `address already in use` 0건, `ArrayPool`/`InvalidDataException` 신호 0건, 새 드롭 카운터의 핸드셰이크 트래픽 드롭 흔적 없음(관측된 것은 기대된 버전 불일치 1건·레이트리밋 드롭 1건). 같은 머신에서 다른 Unity 에디터(ck-darkness, 6000.3.14f1)가 동시 실행 중이었다 — 실세션 테스트의 고정 대기(5s)가 부하에 취약한 것이 유력하나 **아직 확정 아님**. 후속: 조용한 상태에서 PlayMode 2연속 클린(`Builds/gates-p1e.status`·`p1f.status`, 54s·51s)을 확인하고 커밋했다. 느린 실행(125s)에서만 다발하고 S 묶음 시기에도 1건 관측됐으므로 **P1 회귀가 아니라 고정 대기(5s)가 부하에 취약한 테스트 문제**로 분류 → `R1-F25`로 등록.
 
 **S 묶음 diff 리뷰(3회, 지적 전부 반영):** 1차 [반드시]0·[권장]5 → 5건 수정(버전 0.25.0/0.3.1 정합, 조용 드롭 카운터 테스트 추가, 문서 범위 한정, `IsReserved` 노출로 상수 드리프트 제거, TearDown 정적 상태 복원) → 2차 [권장]3 → 3건 수정(README 문구 한정, changelog 5종→6종·58→59, 생성기 분기 순서 단언 추가) → 3차 [권장]1(`unapprovedAt < boundAt` 누락) → `cf4a429`로 반영, 게이트 재실행 59/59. 리뷰 3회 예산 소진 후 마지막 1항은 리뷰어가 직접 제시한 수정안을 그대로 적용했다.
 
 **수용한 잔여 위험(S):** 5개 시스템 와이어가 하나의 연결당 창을 공유하므로 초당 32건 초과 버스트에서 wire 15(자발 퇴장)가 드롭될 수 있다 — 공격자는 어차피 퇴장 통지를 생략할 수 있어 새 권한이 생기지 않고 결과는 그레이스 세션 불필요 유지(토큰 필요)뿐이다. ADR-0058에 기록.
 
 **도구 오탐 기록:** pi-lens가 ①`UniNet.Generated.__UniNetRegistration`(생성기 방출 타입, 디스크에 없음) ②`RecordingChannel`·`TestPortAllocator`(같은 네임스페이스·같은 asmdef의 internal 타입)을 "찾을 수 없음"으로 반복 차단했다. 실제 Unity 컴파일은 통과했고 NUnit XML에 해당 테스트 6건이 실행 기록으로 남았다 — 게이트 판정은 Unity 컴파일·실행 증거를 따른다.
+
+| R1-F25 | PlayMode 실세션 테스트가 **고정 5초 대기**에 의존해 부하에 취약하다(느린 실행 125s에서 4건 동시 실패, 조용한 실행 51~55s에서 전부 통과). 로그에 바인드 오류·풀 손상·새 카운터 드롭 흔적 없음 → 프레임워크 결함이 아니라 테스트 견고성 문제 | `Builds/tests-playmode-p1d.log`(4 실패) vs `p1e`·`p1f`(52/52) | 테스트 |
 
 #### 1.2 DECIDE (반복 종료 후 질문)
 
