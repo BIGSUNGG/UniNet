@@ -278,6 +278,14 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 
 라운드 14 후: EditMode **388/389**(기존 `[Ignore]` 1), 빌드 오류 0. 남은 문서 1건은 래퍼 도입 여부(R1-D03)와 함께 결정할 사안.
 
+### 라운드 15 (2026-11-11)
+
+| 관점 | 판정 | 신규·처리 |
+| --- | --- | --- |
+| 보안 | **CLEAN** | 0 (비계수 관찰 2: wire 15 O(C) 스캔·레이트 창 재삽입 경합 — 영향 미미, 차기 정리 후보) |
+| 속도 | **CLEAN** | 0 (유예 스윕 락 분리 검증) |
+| 구조 | MINOR 2 | **수정**: architecture 공개 목록에 `UniNetSpawn` 추가, SKILL 중복 병합 헤딩 5곳 정리 |
+
 ## 2. FIX
 
 - [ ] **F-D02** — (사전 승인 D02) `NetworkServer.AllClientsSceneLoaded`를 다른 수명주기 이벤트와 같은 구독자별 예외 격리·로그 계약으로 통일한다. 첫 구독자가 throw해도 뒤 구독자를 실행하고, `CheckSceneGate`가 finally에서 실행될 때 기존 `RunPostSceneReady`/`ClientConnected` 예외를 가리지 않게 한다. 호출자에게 전파되는 예외 의미의 변화는 feature·README·SKILL에 문서화한다.
