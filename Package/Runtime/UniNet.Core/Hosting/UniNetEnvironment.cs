@@ -180,6 +180,30 @@ namespace UniNet.Core.Hosting
             }
         }
 
+        private static long _lastMalformedMoveEchoLogTicks;
+        private static long _malformedMoveEchoDrops;
+
+        /// <summary>Total authoritative state echoes dropped because they failed to decode (state version skew / transport damage).</summary>
+        public static long MalformedMoveEchoDrops => System.Threading.Interlocked.Read(ref _malformedMoveEchoDrops);
+
+        /// <summary>
+        /// Records one undecodable state echo and reports whether the fault should be logged now — first drop plus one per
+        /// 5 s (monotonic clock). A version-skewed server echoes a bad state on every correction, so a stack trace per frame
+        /// would repeat for as long as the skew lasts (same containment contract as the move-input paths).
+        /// </summary>
+        public static bool ReportMalformedMoveEcho()
+        {
+            System.Threading.Interlocked.Increment(ref _malformedMoveEchoDrops);
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long window = (long)(System.Diagnostics.Stopwatch.Frequency * QueueDropLogWindowSeconds);
+            while (true)
+            {
+                long last = System.Threading.Interlocked.Read(ref _lastMalformedMoveEchoLogTicks);
+                if (last != 0 && now - last < window) return false;
+                if (System.Threading.Interlocked.CompareExchange(ref _lastMalformedMoveEchoLogTicks, now, last) == last) return true;
+            }
+        }
+
         /// <summary>This process's server runtime (set when the server/host starts).</summary>
         public static NetworkServer Server { get; private set; }
 

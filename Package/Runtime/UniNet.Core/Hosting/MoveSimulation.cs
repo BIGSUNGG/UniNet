@@ -289,8 +289,12 @@ namespace UniNet.Core.Hosting
             }
             catch (System.Exception ex)
             {
-                UniNetEnvironment.LogFault(ex);
-                _state = default;   // corrupt echo (never expected from the server) — a defined reset beats a stuck arc
+                // Corrupt echo (never expected from the server) — a defined reset beats a stuck arc, and the fault log is
+                // throttled: a version-skewed server echoes a bad state on every correction, so a stack trace per frame would
+                // repeat for as long as the skew lasts.
+                if (UniNetEnvironment.ReportMalformedMoveEcho())
+                    UniNetEnvironment.LogFault(ex);
+                _state = default;
             }
         }
 
