@@ -13,6 +13,7 @@
 
 ### Changed
 
+- **복제 hot path의 중복 계산·할당 제거 (R1-F10·F11·F12, 동작 불변)**: ① `IsRelevant`가 (객체×연결)마다 스폰 트랜스폼을 다시 읽던 것을 이미 계산된 포즈를 넘기는 오버로드로 바꿨다(3-인자 공개 경로는 그대로 — `BroadcastSpawn`·`RefreshGrid`가 스스로 증명하던 "루프 불변" 성질을 판정 경로에도 적용). ② `BroadcastSpawn`이 수신자마다 동일 스폰 페이로드를 재직렬화하던 것을 소유자/비소유자 **두 변형 1회 인코딩**으로 바꿨다(와이어 바이트 동일). ③ `SnapshotConnections()`가 매 틱 `lock(_gate)` + `_connections.ToArray()`로 새 배열을 만들던 것을 attach/롤백/detach에서만 **불변 스냅숏 재발행**으로 바꿔 읽기 지점을 무락·무할당으로 만들었다(호출 시점 집합 관측 계약·반환 타입 불변). ④ `_pending` 정렬의 캡처 람다를 비캡처 비교자 + 사전 계산 점수로 교체했다. 회귀: `HotPathAllocationTests` 4종(스냅숏 재사용/재발행·포즈 1회 판독·캐치업↔틱 판정 동일·스폰 변형 비트 분리).
 - **패키지 0.25.0 · 생성기 0.3.1** — 공개 API 추가이므로 마이너 범위 상향. 와이어 포맷 변경은 없다(기존 클라이언트 업데이트 불필요).
 - **로그 스로틀 경화(R1-F05~F08)** — ① 메인 큐 포화 드롭의 `LogFault`를 드롭마다에서 첫 드롭 + 5초 1회로 제한(`ShouldLogMainQueueDrop` internal 시임, `DroppedMainActions` 카운터는 전량 유지) — 원격 플러드가 큐를 포화시키면 프레임당 수만 줄 로그가 나가던 경로를 막았다. ② 거부 로그 스로틀을 용도별로 분리(`ReportServerRpcRejection` = 소유권/게이트, 신설 `ReportRateLimitDrop` = 레이트리밋)해 발신자당 첫 이벤트 하나가 다른 종류의 공격 신호를 가리지 않게 했다. ③ 발신자 집합에 상한(8192)을 두어 프로세스 수명 동안 무한 성장하던 정적 집합을 상한 도달 시 초기화한다. ④ 스로틀 시계를 `DateTime.UtcNow`(비단조)에서 `Stopwatch` 단조 시계로 통일했다(레이트리밋과 같은 기준). API는 추가만 했고 `ResetRejectionLogThrottleForTests` 시그니처는 유지했다.
 
