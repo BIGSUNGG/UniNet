@@ -147,6 +147,32 @@ goal `20261110140734-b58vqh`의 원장이다. 보안·속도·구조(확장성·
 | `MessageBufferWriter` 근거로 `.gendump-fixture.cs:178`의 "풀 계약" 주석을 인용 | 그 덤프는 HEAD 생성기 산출물이 아니다(R1-F21). '미반납' 결론은 코드로 성립하나 풀 규모 주장은 동봉 DLL 미확인 |
 | "정책·핸들러 없는 오브젝트까지 해시 연산" 전제 | 그러한 엔트리가 틱 가시성 루프에 실제 진입하는지 미확인 → 수정 대상에서 제외하고 필요 시 재검토 | --- |
 
+### 라운드 2 (2026-11-11) — 관점 3명 완료
+
+| 관점 | 실제 모델 | 판정 | 신규 이슈 |
+| --- | --- | --- | --- |
+| 보안 | opencode-go/deepseek-v4.1-flash (foreground) | ISSUES | [권장] 3 |
+| 속도 | opencode-go/deepseek-v4.1-flash (foreground) | ISSUES | [권장] 3 · MINOR 2 |
+| 구조 | opencode-go/deepseek-v4.1-flash (foreground) | ISSUES | **[MAJOR] 1** · MINOR 2 |
+
+#### 2.1 확인된 FIX
+
+| ID | 지적 | 근거 | 상태 |
+| --- | --- | --- | --- |
+| R2-F01 | 옵션→런타임 매핑(`ResolveServerOptions`/`ApplyServerOptions`)이 **Core 타입 사이인데 Unity 어셈블리**에 있어, Core 직접 호스트는 `ConnectionApprover`·`VersionDeclareTimeoutMs`·페이로드 상한을 못 받고 옵션 추가마다 Unity 어셈블리 수정이 필요(OCP 위반). 기본값도 두 곳에 중복 | `UniNetManager.cs:91,100-111`, `UniNetEndpointOptions.cs:74,82`, `NetworkServer.cs:240,249,247` | 미착수 |
+| R2-F02 | 게임 ServerRpc 허브 래퍼가 게이트·try **이전에** `data.Length`를 무조건 역참조 — 널 프레임이면 NRE가 래퍼 밖으로 탈출(형제 시스템 와이어 경로는 `data?.Length ?? 0`으로 방어) | `Emitter.cs:340` vs `:552,590,616,658` | 미착수 |
+| R2-F03 | `_oversizedRpcDropsByConn`에 제거(메인 스레드 `:896`)·삽입(디스패치 스레드 `:1171`) 경합 — 제거와 경합한 패킷이 죽은 connId 항목을 재삽입하면 영구 잔존 | `NetworkServer.cs:1171` vs `:896` | 미착수 |
+| R2-F04 | 조용 드롭된 malformed ServerRpc의 관측·복구 경로 부재(전역 카운터 1개, connId 무시, 로그 0) — 개발자 결함과 공격 트래픽이 같은 신호 | `Emitter.cs:1211-1214`, `NetworkServer.cs:1197` | 미착수 |
+| R2-F05 | 지연 큐 선형 스캔이 틱마다 O(P×D + D²)(`QueueHoldsKey`·`DeferDelta`·`InvalidateDeferredRecipient`) — 정확히 과부하 시점에 발생 | `NetworkServer.cs:2236,2140,2245,2380-2391` | 미착수 |
+| R2-F06 | 틱 후보 1건당 전역 `_gate` 락 획득(`GetEntry`) — 후보 2000건이면 틱당 2000회 락, 디스패치 스레드와 경합 | `NetworkServer.cs:2119` → `:706-709` | 미착수 |
+| R2-F07 | 연결 이벤트마다 O(C) 스냅숏 재발행(attach·롤백·detach) — churn 시 이벤트당 O(C) 할당 | `NetworkServer.cs:921-922`(호출 `:743,:758,:855`) | 미착수 |
+| R2-F08 | `MainQueueCapacity`는 0/음수에서 **전량 거부**인데 같은 클래스의 `MainPumpActionBudget`·세 상한은 0=무제한 — 같은 값 0의 의미가 반대이고 capacity doc에 0 정의 없음 | `UniNetEnvironment.cs:65,194`, `:55` | 미착수 |
+| R2-F09 | `DroppedMainActions`가 "상한 초과"와 "예약 적체로 인한 입장 거부"를 함께 세지만 `LogFault`는 전자만 — `> 0 ⇒ 펌프 정체` 모니터링 규칙이 거짓 | `UniNetEnvironment.cs:68,211-217` | 미착수 |
+
+#### 2.2 라운드 2에서 오탐으로 배제한 것
+
+`ResetRejectionLogThrottleForTests` public 노출(실제 internal + InternalsVisibleTo) · `SnapshotConnections()` public 남용(디버거 창이 정당 소비) · `MalformedServerRpcDrops` conn별 접근자 부재(doc에 전역 계약 명시) · `DeferredDelta` 정렬 스코어 유실(sealed class 확인) · 펌프 예산이 배치 수신 지연을 만든다(배치 1건=액션 1건).
+
 ## 2. FIX
 
 - [ ] **F-D02** — (사전 승인 D02) `NetworkServer.AllClientsSceneLoaded`를 다른 수명주기 이벤트와 같은 구독자별 예외 격리·로그 계약으로 통일한다. 첫 구독자가 throw해도 뒤 구독자를 실행하고, `CheckSceneGate`가 finally에서 실행될 때 기존 `RunPostSceneReady`/`ClientConnected` 예외를 가리지 않게 한다. 호출자에게 전파되는 예외 의미의 변화는 feature·README·SKILL에 문서화한다.
