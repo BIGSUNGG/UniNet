@@ -84,7 +84,7 @@ goal `20261110140734-b58vqh`의 원장이다. 보안·속도·구조(확장성·
 | --- | --- | --- | --- |
 | S | R1-F01~F08, R1-F24 | **완료 · 커밋됨** (`bfd324e`, 단언 보강 `cf4a429`) | 생성기 59/59 ×2경로(`Builds/gen-tests-r1s3.log`), EditMode 356/355/0/1(`Builds/tests-editmode-r1s2.xml`), PlayMode 52/52 ×2(`Builds/gates-pm5.status`·`Builds/gates-pm6.status`), 2proc CLIENT/SERVER EXIT=0·score=89 |
 | P | R1-F09~F15 | **P1 완료 `861cd85`** · **P2 구현 완료·stash 보존(환경 때문에 PlayMode 미검증)**, F15는 와이어 변경 필요로 DECIDE | `Builds/gen-tests-p1c.log`, `Builds/tests-editmode-p1b.xml`, `Builds/gates-p1e.status` |
-| T | R1-F16~F21 | 미착수 | — |
+| T | R1-F16~F21  | **fixed** | — |
 | D | R1-F22~F23 | 미착수(보안 파괴 변경 — 기본값 의미 변경은 원장 정책상 허용 범위) | — |
 
 **P1 묶음(R1-F09·F13·F14) — 완료 · 커밋됨(`861cd85`):** writer 풀 반납 22곳(`try/finally`), wire-13 배치 수신을 `(offset,length)` 슬라이스 struct 1배열로 재작성(엔트리별 `ReadBytes().ToArray()` 제거 — 상류 소스로 확인: `DS_MessageProtocol/Source/MessageProtocol.Core/Serialize/MessageBufferReader.cs:137` `public ReadOnlySpan<byte> ReadBytes(int length)` = 복사 없는 뷰, `MessageBufferWriter.cs:354` `Dispose()`가 `ArrayPool<byte>.Shared.Return`), 위조 `count` 선검사(상수 `__UniNetBatchEntryMinBytes`). 증거: 생성기 61/61 ×2경로(`Builds/gen-tests-p1c.log`), EditMode 357/356/0/1(`Builds/tests-editmode-p1b.xml`), 2proc EXIT 0 ×2·score=89. **PlayMode 변동성 관측:** p1 52/52 → p1b 1실패(`ConnectionApprovalPlayTests` 승인 대기 5s 초과) → p1c 52/52 → p1d 4실패(전부 `대기 시간 초과`, 실행 125s로 평소 2.5배). 로그에 `address already in use` 0건, `ArrayPool`/`InvalidDataException` 신호 0건, 새 드롭 카운터의 핸드셰이크 트래픽 드롭 흔적 없음(관측된 것은 기대된 버전 불일치 1건·레이트리밋 드롭 1건). 같은 머신에서 다른 Unity 에디터(ck-darkness, 6000.3.14f1)가 동시 실행 중이었다 — 실세션 테스트의 고정 대기(5s)가 부하에 취약한 것이 유력하나 **아직 확정 아님**. 후속: 조용한 상태에서 PlayMode 2연속 클린(`Builds/gates-p1e.status`·`p1f.status`, 54s·51s)을 확인하고 커밋했다. 느린 실행(125s)에서만 다발하고 S 묶음 시기에도 1건 관측됐으므로 **P1 회귀가 아니라 고정 대기(5s)가 부하에 취약한 테스트 문제**로 분류 → `R1-F25`로 등록.
@@ -159,15 +159,21 @@ goal `20261110140734-b58vqh`의 원장이다. 보안·속도·구조(확장성·
 
 | ID | 지적 | 근거 | 상태 |
 | --- | --- | --- | --- |
-| R2-F01 | 옵션→런타임 매핑(`ResolveServerOptions`/`ApplyServerOptions`)이 **Core 타입 사이인데 Unity 어셈블리**에 있어, Core 직접 호스트는 `ConnectionApprover`·`VersionDeclareTimeoutMs`·페이로드 상한을 못 받고 옵션 추가마다 Unity 어셈블리 수정이 필요(OCP 위반). 기본값도 두 곳에 중복 | `UniNetManager.cs:91,100-111`, `UniNetEndpointOptions.cs:74,82`, `NetworkServer.cs:240,249,247` | 미착수 |
-| R2-F02 | 게임 ServerRpc 허브 래퍼가 게이트·try **이전에** `data.Length`를 무조건 역참조 — 널 프레임이면 NRE가 래퍼 밖으로 탈출(형제 시스템 와이어 경로는 `data?.Length ?? 0`으로 방어) | `Emitter.cs:340` vs `:552,590,616,658` | 미착수 |
-| R2-F03 | `_oversizedRpcDropsByConn`에 제거(메인 스레드 `:896`)·삽입(디스패치 스레드 `:1171`) 경합 — 제거와 경합한 패킷이 죽은 connId 항목을 재삽입하면 영구 잔존 | `NetworkServer.cs:1171` vs `:896` | 미착수 |
-| R2-F04 | 조용 드롭된 malformed ServerRpc의 관측·복구 경로 부재(전역 카운터 1개, connId 무시, 로그 0) — 개발자 결함과 공격 트래픽이 같은 신호 | `Emitter.cs:1211-1214`, `NetworkServer.cs:1197` | 미착수 |
+| **R2-F01** | 옵션→런타임 매핑(`ResolveServerOptions`/`ApplyServerOptions`)이 **Core 타입 사이인데 Unity 어셈블리**에 있어, Core 직접 호스트는 `ConnectionApprover`·`VersionDeclareTimeoutMs`·페이로드 상한을 못 받고 옵션 추가마다 Unity 어셈블리 수정이 필요(OCP 위반). 기본값도 두 곳에 중복 | `UniNetManager.cs:91,100-111`, `UniNetEndpointOptions.cs:74,82`, `NetworkServer.cs:240,249,247` | **fixed** |
+| **R2-F02** | 게임 ServerRpc 허브 래퍼가 게이트·try **이전에** `data.Length`를 무조건 역참조 — 널 프레임이면 NRE가 래퍼 밖으로 탈출(형제 시스템 와이어 경로는 `data?.Length ?? 0`으로 방어) | `Emitter.cs:340` vs `:552,590,616,658` | **fixed** |
+| **R2-F03** | `_oversizedRpcDropsByConn`에 제거(메인 스레드 `:896`)·삽입(디스패치 스레드 `:1171`) 경합 — 제거와 경합한 패킷이 죽은 connId 항목을 재삽입하면 영구 잔존 | `NetworkServer.cs:1171` vs `:896` | **fixed** |
+| **R2-F04** | 조용 드롭된 malformed ServerRpc의 관측·복구 경로 부재(전역 카운터 1개, connId 무시, 로그 0) — 개발자 결함과 공격 트래픽이 같은 신호 | `Emitter.cs:1211-1214`, `NetworkServer.cs:1197` | **fixed** |
 | R2-F05 | 지연 큐 선형 스캔이 틱마다 O(P×D + D²)(`QueueHoldsKey`·`DeferDelta`·`InvalidateDeferredRecipient`) — 정확히 과부하 시점에 발생 | `NetworkServer.cs:2236,2140,2245,2380-2391` | 미착수 |
 | R2-F06 | 틱 후보 1건당 전역 `_gate` 락 획득(`GetEntry`) — 후보 2000건이면 틱당 2000회 락, 디스패치 스레드와 경합 | `NetworkServer.cs:2119` → `:706-709` | 미착수 |
 | R2-F07 | 연결 이벤트마다 O(C) 스냅숏 재발행(attach·롤백·detach) — churn 시 이벤트당 O(C) 할당 | `NetworkServer.cs:921-922`(호출 `:743,:758,:855`) | 미착수 |
-| R2-F08 | `MainQueueCapacity`는 0/음수에서 **전량 거부**인데 같은 클래스의 `MainPumpActionBudget`·세 상한은 0=무제한 — 같은 값 0의 의미가 반대이고 capacity doc에 0 정의 없음 | `UniNetEnvironment.cs:65,194`, `:55` | 미착수 |
-| R2-F09 | `DroppedMainActions`가 "상한 초과"와 "예약 적체로 인한 입장 거부"를 함께 세지만 `LogFault`는 전자만 — `> 0 ⇒ 펌프 정체` 모니터링 규칙이 거짓 | `UniNetEnvironment.cs:68,211-217` | 미착수 |
+| **R2-F08** | `MainQueueCapacity`는 0/음수에서 **전량 거부**인데 같은 클래스의 `MainPumpActionBudget`·세 상한은 0=무제한 — 같은 값 0의 의미가 반대이고 capacity doc에 0 정의 없음 | `UniNetEnvironment.cs:65,194`, `:55` | **fixed** |
+| **R2-F09** | `DroppedMainActions`가 "상한 초과"와 "예약 적체로 인한 입장 거부"를 함께 세지만 `LogFault`는 전자만 — `> 0 ⇒ 펌프 정체` 모니터링 규칙이 거짓 | `UniNetEnvironment.cs:68,211-217` | **fixed** |
+
+#### 2.2 라운드 2 수정 결과
+
+R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/1, diff 리뷰 **CLEAN**·MAJOR 0). 리뷰가 남긴 MINOR 3건(제품 결함 아님, 후속 정리 후보): ①`ReportOversizedServerRpc` 삽입 후 `TryRemove`가 동시 정당 증가를 지울 수 있다(전역 카운터는 정확, 연결별만) ②널 프레임이 원인 구분 없이 `malformed`로 집계된다(프레임워크 널 전달 버그와 클라 쓰레기 구분 불가) ③`ShouldLog`가 창 검사 전에 키를 기록하므로 다른 발신자의 열린 창에서 처음 본 (발신자,원인)은 이후 영구 억제된다(doc에 명시 필요).
+
+**남은 2라운드 항목(미착수):** R2-F05 지연 큐 O(P×D+D²) 선형 스캔 → 키 인덱스, R2-F06 틱 후보당 전역 `_gate` 락, R2-F07 연결 이벤트별 O(C) 스냅숏 재발행 완화. 이 3건은 과부하·churn 시점에만 악화되는 성능 항목이며 각각 별도 묶음으로 처리한다.
 
 #### 2.2 라운드 2에서 오탐으로 배제한 것
 
