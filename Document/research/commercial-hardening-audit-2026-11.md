@@ -189,9 +189,19 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 
 **미착수(기록):** R3-F04 `InvalidateDeferredRecipient`가 호출마다 O(D) 전수(전이 수에 곱해짐) · R3-F05 병합마다 full 재직렬화(동일 키 중복 후보 빈도 미측정) · R3-F06 리더 스레드가 O(C) 스냅숏 발행을 대신 수행 · R3-F07 `ReportMalformedServerRpc`가 카운터/로그 판정을 별개 호출로 나눠 한쪽만 부르면 계약이 조용히 깨짐 · R3-F08 `ApplyTo` 미호출 시 승인자·버전 타임아웃이 조용히 사라지는 무신호 경로 · R3-F09 옵션 DTO가 `NetworkServer`를 아는 양방향 의존 · R3-F10 샘플 버퍼가 아닌 `NetworkServer` 쪽 잔여 항목은 위 04~06에 포함.
 
-#### 2.2 라운드 2에서 오탐으로 배제한 것
+#### 3.2 라운드 2에서 오탐으로 배제한 것
 
 `ResetRejectionLogThrottleForTests` public 노출(실제 internal + InternalsVisibleTo) · `SnapshotConnections()` public 남용(디버거 창이 정당 소비) · `MalformedServerRpcDrops` conn별 접근자 부재(doc에 전역 계약 명시) · `DeferredDelta` 정렬 스코어 유실(sealed class 확인) · 펌프 예산이 배치 수신 지연을 만든다(배치 1건=액션 1건).
+
+### 라운드 4 (2026-11-11) — 관점 3명
+
+| 관점 | 판정 | 신규·처리 |
+| --- | --- | --- |
+| 보안 | **CLEAN** | 0 |
+| 속도 | **MAJOR 2 · MINOR 1** | **수정**: ①가시성 패스의 (객체×연결) 사전 3중 재조회 → 연결당 틱 1회 셀 캐시 ②송신 루프 후보당 전 연결 비트 스캔(O(P×C)) → set-bit/`Recipients` 병합(O(P×R)) ③관련성 overflow를 서브마다 `ArrayPool` 대여/반환 → 객체당 1회 캡처 + 큐 잔류분만 지연 소유 |
+| 구조 | MINOR 3 | **수정**: `ApplyTo` 제거(단일 표면 `ApplyOptions`)·죽은 경고/래치 삭제·malformed 로그 문서 정정 |
+
+증거: EditMode 387/387 통과(당시 총 388, 기존 `[Ignore]` 1) — `Builds/tests-editmode-r4p.xml`·`r4c.xml`, 커밋 `c8fbeeb`(성능)·`576cb1c`(구조). 라운드 4의 원시 XML/로그는 `Builds/`에 보존되어 있다.
 
 ### 라운드 5·6 (2026-11-11)
 
@@ -303,6 +313,14 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 | 구조 | **CLEAN** | 비계수 문구 2건(Package/CHANGELOG `### Added` 중복·D02 문장 뉘앙스) |
 
 라운드 17 = **4명 기준 CLEAN**(비계수 항목은 원장 정책상 제외). 직전 라운드 16은 원장 §2/§3/§4 자기모순을 계수해 CLEAN이 아니었으므로, 2연속 조건은 라운드 18이 CLEAN이면 충족된다.
+
+### 라운드 18 (2026-11-11)
+
+| 관점 | 판정 | 비고 |
+| --- | --- | --- |
+| 보안 | **CLEAN** | 0 (비계수: wire 11 클라 수신 로그는 "server-originated/trusted sender" 경계 — ADR-0058 범위 밖) |
+| 속도 | **CLEAN** | 0 (비계수: 생성 델타 비교의 박싱/스냅숏 재할당 — 측정 근거 없음, 원장 기각 선례) |
+| 구조 | MINOR 1 | **수정**: 원장에 **라운드 4 기록이 누락**돼 있었고 `#### 2.2` 헤딩이 중복 → 라운드 4 절 신설 + 헤딩 재번호 |
 
 ## 2. FIX
 
