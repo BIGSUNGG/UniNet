@@ -145,6 +145,15 @@ namespace UniNet.Tests
                 "레이트리밋 드롭은 별도 집합/별도 창 — 소유권 거부 기록에 영향받지 않는다");
         }
 
+        // R3-F07 계약 고정 — 카운터와 로그 판정은 2인자 한 호출이어야 한다. 시그니처를 여기서 직접 확인하므로,
+        // 이름·매개변수가 바뀌면 컴파일 오류가 아니라 명확한 테스트 실패로 드러난다.
+        private static readonly System.Reflection.MethodInfo ReportMalformed =
+            typeof(NetworkServer).GetMethod("ReportMalformedServerRpc", new[] { typeof(long), typeof(string) })
+            ?? throw new System.InvalidOperationException("ReportMalformedServerRpc(long, string) 계약이 사라졌다");
+
+        private static bool ReportMalformedFor(NetworkServer server, long connId, string reason)
+            => (bool)ReportMalformed.Invoke(server, new object[] { connId, reason })!;
+
         [Test]
         public void malformed_ServerRpc_로그는_발신자와_원인별로_스로틀되고_창_롤오버_후_다시_허용된다()
         {
@@ -155,14 +164,14 @@ namespace UniNet.Tests
             NetworkServer.ResetRejectionLogThrottleForTests();
 
             var server = new NetworkServer();
-            Assert.IsTrue(server.ReportMalformedServerRpc(7, "InvalidDataException"), "첫 말폼 드롭은 로그된다(창 열림)");
-            Assert.IsFalse(server.ReportMalformedServerRpc(7, "InvalidDataException"), "같은 발신자·같은 원인은 재로그 없음");
-            Assert.IsFalse(server.ReportMalformedServerRpc(8, "IndexOutOfRangeException"), "창이 닫혀 있으면 새 발신자도 억제(기록만)");
+            Assert.IsTrue(ReportMalformedFor(server, 7, "InvalidDataException"), "첫 말폼 드롭은 로그된다(창 열림)");
+            Assert.IsFalse(ReportMalformedFor(server, 7, "InvalidDataException"), "같은 발신자·같은 원인은 재로그 없음");
+            Assert.IsFalse(ReportMalformedFor(server, 8, "IndexOutOfRangeException"), "창이 닫혀 있으면 새 발신자도 억제(기록만)");
 
             // 원인은 키의 일부 — 창이 열리면 개발자 결함과 공격 트래픽이 각자 첫 건을 남긴다(서로의 로그를 삼키지 않는다).
             NetworkServer.AgeRejectionLogThrottleForTests(10);
-            Assert.IsTrue(server.ReportMalformedServerRpc(9, "InvalidDataException"), "창 롤오버 후 다시 허용");
-            Assert.IsFalse(server.ReportMalformedServerRpc(9, "InvalidDataException"), "롤오버 뒤에도 같은 발신자·원인은 억제");
+            Assert.IsTrue(ReportMalformedFor(server, 9, "InvalidDataException"), "창 롤오버 후 다시 허용");
+            Assert.IsFalse(ReportMalformedFor(server, 9, "InvalidDataException"), "롤오버 뒤에도 같은 발신자·원인은 억제");
 
             // 전용 집합/전용 창 — 다른 드롭 로그의 상태를 소모하지 않고, 자기도 소모되지 않는다.
             NetworkServer.AgeRejectionLogThrottleForTests(10);
@@ -172,8 +181,8 @@ namespace UniNet.Tests
             // 로그 판정과 무관하게 카운터는 드롭마다 전량 집계된다(기존 계약 불변) — 위 5회의 드롭이 모두 카운트됐다.
             Assert.AreEqual(5, server.MalformedServerRpcDrops, "로그가 억제돼도 카운터는 드롭마다 전량 집계된다");
             var fresh = new NetworkServer();
-            fresh.ReportMalformedServerRpc(9, "InvalidDataException");
-            fresh.ReportMalformedServerRpc(9, "InvalidDataException");
+            ReportMalformedFor(fresh, 9, "InvalidDataException");
+            ReportMalformedFor(fresh, 9, "InvalidDataException");
             Assert.AreEqual(2, fresh.MalformedServerRpcDrops, "새 인스턴스도 드롭마다 전량 집계한다");
         }
 
