@@ -175,6 +175,8 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 
 **2라운드 성능 3건(R2-F05·F06·F07) — 완료 · 커밋됨:** 지연 큐 `(NetId,SubId)` 키 인덱스(조회 O(1), 무효화 단일 컴팩팅), 틱 경로 무락 레지스트리 조회, 연결 스냅숏 dirty coalescing. 증거: EditMode **385건 중 384 통과·기존 `[Ignore]` 1·실패 0**(`Builds/tests-editmode-r2p.xml`), diff 리뷰 **CLEAN**(MAJOR 0, MINOR 3 — F06 메인스레드 규약 무강제·컴팩팅 인덱스 미고정·rollback 불가시성 미고정).
 
+**도구 오탐(라운드 2에서 재확인):** pi-lens LSP 세션 스냅숏이 이번 라운드 신규 멤버(`UniNetEndpointOptions.ApplyTo`/`CreateSecureDefaults`, `NetworkServer.MalformedServerRpcDrops`, `UniNetEnvironment.RejectedAdmissionsOnReserve`)를 반복해서 "정의 없음"으로 보고했다. 반증 3종: ① 소스에 실재(`UniNetEndpointOptions.cs:134,145`) ② **컴파일된 어셈블리**에 심볼 존재(`Sandbox/Library/ScriptAssemblies/UniNet.Core.dll`에서 `CreateSecureDefaults` 매치) ③ 해당 계약을 검증하는 NUnit 테스트가 Passed(`SecureDefaultsTests` 7/7 — `코어_직접_호스트도_옵션을_런타임에_적용한다`). 타입 중복 정의도 없음(정의 1곳). 판정 근거는 Unity 컴파일·실행 증거를 따른다.
+
 #### 2.2 라운드 2에서 오탐으로 배제한 것
 
 `ResetRejectionLogThrottleForTests` public 노출(실제 internal + InternalsVisibleTo) · `SnapshotConnections()` public 남용(디버거 창이 정당 소비) · `MalformedServerRpcDrops` conn별 접근자 부재(doc에 전역 계약 명시) · `DeferredDelta` 정렬 스코어 유실(sealed class 확인) · 펌프 예산이 배치 수신 지연을 만든다(배치 1건=액션 1건).
