@@ -340,6 +340,16 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 | 속도 | MINOR 1 | **수정**: 서버 측 `NetworkTransform.WatchServerOwnership`이 인스턴스마다 **매 프레임** `GetOwner`(전역 `_gate`)를 호출 → main-thread 무락 조회 `GetOwnerNoLock` 도입(R2-F06과 동일 클래스의 잔여) |
 | 구조 | **CLEAN** | 0 |
 
+### 라운드 21 (2026-11-11)
+
+| 관점 | 판정 | 신규·처리 |
+| --- | --- | --- |
+| 보안 | **CLEAN** | 0 (비계수: `GetOwnerNoLock` 메인스레드 계약 무강제 — R2-F06 동일 클래스, `SanitizeLogText`의 U+2028/2029 미치환) |
+| 속도 | MINOR 1 | **미착수(기록)**: 클라 측 `NetworkBehaviour.IsOwner`가 인스턴스마다 매 프레임 `NetworkClient.GetOwner`(전역 `_gate`)를 호출 — R20이 서버 측에서 고친 것과 동일 클래스의 클라 잔여. 수정은 `OwnershipChanged` 기반 인스턴스 캐시(1프레임 지연 수용, ADR-0042 ceiling과 동일 계열)이며 이동 입력 게이트 회귀 검증이 필요해 자동 수정 대상이 아니다 |
+| 구조 | **CLEAN** | 0 (문서·수치 계약 전수 일치 재확인) |
+
+라운드 21 = CLEAN 아님(속도 MINOR 계수). 다음 라운드에서 위 잔여를 처리하면 2연속 CLEAN 판정이 가능하다.
+
 ## 2. FIX
 
 > 이 절은 **초기 등재(FIX 목록)** 이다. 이후 라운드의 수정·검증 결과는 §1(라운드 기록)에 라운드별로 누적된다. 아래 두 사전 승인 항목은 구현·커밋 완료다.
