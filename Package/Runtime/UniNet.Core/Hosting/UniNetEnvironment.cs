@@ -148,6 +148,14 @@ namespace UniNet.Core.Hosting
         /// </summary>
         public static Action<Exception> LogFault { get; set; } = static _ => { };
 
+        /// <summary>
+        /// S1 (audit R1-F22) — engine-level WARNING logger, the non-fault sibling of <see cref="LogFault"/>: the Unity layer
+        /// wires UnityEngine.Debug.LogWarning here at startup so Core/Unity startup paths can report configuration advice
+        /// (e.g. "the server is running the credential path over plaintext transport") without pretending it is a fault and
+        /// without Core referencing UnityEngine. Defaults to a no-op so engine-less hosts keep compiling.
+        /// </summary>
+        public static Action<string> LogWarning { get; set; } = static _ => { };
+
         /// <summary>Called by generated code to register its hub factory.</summary>
         public static void RegisterHubFactory(UniNetHubFactory factory)
         {

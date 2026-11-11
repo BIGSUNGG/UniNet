@@ -1,11 +1,9 @@
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 using MessageProtocol.Serialize;
 using NUnit.Framework;
 using UniNet.Core.Hosting;
 using UniNet.Unity;
 using UnityEngine;
-using UnityEngine.TestTools;
 
 namespace UniNet.Tests
 {
@@ -102,10 +100,14 @@ namespace UniNet.Tests
             byte[] truncated = new byte[9 + 1 + 2 + 4 + 4];   // 헤더 9 + 플래그 1 + 개수 2(=3) + 원소 2개만
             System.Array.Copy(wire, truncated, truncated.Length);
 
-            LogAssert.Expect(LogType.Exception, new Regex("Attempted to read past the end of the buffer"));
+            // S2/R1-F23 — the malformed path is now QUIET: no LogAssert.Expect here, and the Unity test runner fails the
+            // test automatically on any unexpected Exception-level log, so the absence of the old per-packet stack trace is
+            // asserted by simply dispatching. The drop is observed through the counter instead.
+            long malformedBefore = _server.MalformedServerRpcDrops;
             Assert.DoesNotThrow(() => DispatchServer(_ownerCh.UniNetConnId, ListTailId, truncated), "디코드 실패는 핸들러 경계에서 은닉");
             UniNetEnvironment.PumpMain();
             Assert.AreEqual(0, _fixture.ListTailCalls, "잘린 페이로드 — 구현 미호출");
+            Assert.AreEqual(malformedBefore + 1, _server.MalformedServerRpcDrops, "잘린 페이로드는 조용히 드롭되고 카운터로만 집계된다 (S2/R1-F23)");
         }
 
         // T3 — 미소비 bytes가 남는 페이로드: 생성 디코드의 트레일링 검증이 구현 호출을 차단한다.
@@ -118,10 +120,12 @@ namespace UniNet.Tests
             System.Array.Copy(wire, trailed, wire.Length);
             trailed[^1] = 0xFF;
 
-            LogAssert.Expect(LogType.Exception, new Regex("RPC payload decode mismatch"));
+            // S2/R1-F23 — quiet drop (see the truncated-payload test); the counter is the only observable.
+            long malformedBefore = _server.MalformedServerRpcDrops;
             Assert.DoesNotThrow(() => DispatchServer(_ownerCh.UniNetConnId, ListTailId, trailed), "트레일링 불일치도 핸들러 경계에서 은닉");
             UniNetEnvironment.PumpMain();
             Assert.AreEqual(0, _fixture.ListTailCalls, "미소비 bytes — 구현 미호출");
+            Assert.AreEqual(malformedBefore + 1, _server.MalformedServerRpcDrops, "트레일링 불일치도 조용히 드롭되고 카운터로만 집계된다 (S2/R1-F23)");
         }
 
         // T4 — 길이 상한: 65536은 직렬화 전 명시 거부, 65535는 UInt16 개수로 그대로 인코딩된다 (배열·List 공통).

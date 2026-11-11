@@ -8,6 +8,9 @@ namespace UniNet.Core.Hosting
     /// UniNet connection settings — wraps DRPC's RpcEndpointOptions so game code never needs to know DRPC or
     /// MessageProtocol types directly. Supports the same security (connection key, CRC32c, DTLS 1.2
     /// certificate/pinning) and tuning (timeouts, connection cap) features as DRPC's delivery modes.
+    /// Defaults are SECURE by default (audit R1-F22): a connection cap (256), a game ServerRpc rate limit (256/s), and a
+    /// game ServerRpc payload bound (65536 bytes) are all active when the caller sets nothing. Every bound keeps 0 as the
+    /// explicit escape hatch (unlimited), so the previous fully-open behavior stays reachable in one assignment.
     /// </summary>
     public sealed class UniNetEndpointOptions
     {
@@ -53,8 +56,30 @@ namespace UniNet.Core.Hosting
         /// </summary>
         public int DisconnectTimeoutMs { get; set; }
 
-        /// <summary>Maximum simultaneous connections (0 = unlimited, server only).</summary>
-        public int MaxConnections { get; set; }
+        /// <summary>
+        /// Server-only — maximum simultaneous connections. Default 256 (secure by default: the documented quick-start used to
+        /// come up with no cap at all); 0 = unlimited (explicit escape hatch: trust the transport/OS to bound the socket count);
+        /// negative = reject all connections (the transport refuses every new attach — a hard "maintenance/closed" switch).
+        /// The value is passed to the transport as-is (<see cref="ToRpcEndpointOptions"/>), which is where it is enforced.
+        /// </summary>
+        public int MaxConnections { get; set; } = 256;
+
+        /// <summary>
+        /// Server-only — per-connection game ServerRpc rate limit in calls/second (ADR-0032). Default 256 (matches
+        /// <see cref="NetworkServer.ServerRpcRateLimitPerSecond"/>): generous for normal gameplay (movement input, fire, UI)
+        /// while keeping macro/replay floods out. 0 = unlimited (explicit escape hatch); negative is treated the same as 0
+        /// by the gate. Over-limit calls are dropped (empty response) and counted in
+        /// <see cref="NetworkServer.RateLimitedServerRpcDrops"/>.
+        /// </summary>
+        public int ServerRpcRateLimitPerSecond { get; set; } = 256;
+
+        /// <summary>
+        /// Server-only — upper bound in bytes of one game ServerRpc payload. Default 65536; 0 or negative = unlimited (explicit
+        /// escape hatch for games with legitimately larger RPC arguments). The generated server dispatch checks it BEFORE parsing:
+        /// an oversized frame is dropped quietly and counted in <see cref="NetworkServer.OversizedServerRpcDrops"/>, so one
+        /// approved client cannot hand the receive path an arbitrarily large parse.
+        /// </summary>
+        public int MaxServerRpcPayloadBytes { get; set; } = 65536;
 
         /// <summary>CRC32c integrity check — must match on both sides.</summary>
         public bool EnableCrc32c { get; set; }

@@ -150,6 +150,37 @@ internal static class Program
               && !batchReceiver.Contains("payloads", StringComparison.Ordinal),
             "R1-F13 — wire 13 decodes entries as frame slices: no per-entry ReadBytes+ToArray copy and no parallel payloads array (slice=" + batchReceiver.Length + " chars)");
 
+        // ── S1/S2 (audit R1-F22/F23) — game ServerRpc bounds. The bound must sit in the shared dispatch wrapper (all game
+        // ServerRpcs), check the size STRICTLY before the handler runs (the handler is where parsing happens), count the drop,
+        // and the receive handler must be quiet on malformed payloads: a per-packet stack trace was the whole F23 finding.
+        int oversizedGuardAt = generatedHub.IndexOf("MaxServerRpcPayloadBytes > 0", StringComparison.Ordinal);   // 0/negative = unlimited escape — without this guard the bound would drop EVERY payload
+        int oversizedBoundAt = generatedHub.IndexOf("data.Length > __srv.MaxServerRpcPayloadBytes", StringComparison.Ordinal);
+        int oversizedDropAt = generatedHub.IndexOf("ReportOversizedServerRpc", StringComparison.Ordinal);
+        int handlerCallAt = generatedHub.IndexOf("kv.Value.Handler", StringComparison.Ordinal);
+        Check(oversizedGuardAt >= 0 && oversizedBoundAt >= 0 && oversizedDropAt >= 0 && handlerCallAt >= 0
+              && oversizedGuardAt < oversizedBoundAt && oversizedBoundAt < oversizedDropAt && oversizedDropAt < handlerCallAt,
+            "S1 — the game ServerRpc payload bound is checked STRICTLY (>) BEFORE the handler (parsing) and the drop is counted"
+            + " (guard=" + oversizedGuardAt + " bound=" + oversizedBoundAt + " drop=" + oversizedDropAt + " handler=" + handlerCallAt + ")");
+
+        var gameServerHandlers = new List<(string Name, string Text)>();
+        var seenReqNames = new HashSet<string>();
+        foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(generatedHub, @"__Req_[A-Za-z0-9_]+\(long senderConnId"))
+        {
+            string name = match.Value.Substring(0, match.Value.Length - "(long senderConnId".Length);
+            if (!seenReqNames.Add(name)) continue;
+            string text = GeneratedHandler(generatedHub, name);
+            // server hub side only — ClientRpc receivers keep their own contract and are out of this check's scope.
+            if (text.Contains("UniNetEnvironment.Server?.Get(", StringComparison.Ordinal))
+                gameServerHandlers.Add((name, text));
+        }
+        var noisyHandlers = gameServerHandlers
+            .Where(h => !h.Text.Contains("ReportMalformedServerRpc", StringComparison.Ordinal) || h.Text.Contains("Debug.LogException", StringComparison.Ordinal))
+            .Select(h => h.Name)
+            .ToList();
+        Check(gameServerHandlers.Count > 0 && noisyHandlers.Count == 0,
+            "S2 — every game ServerRpc receive handler drops malformed payloads quietly (ReportMalformedServerRpc, no per-packet Debug.LogException)"
+            + " (handlers=" + gameServerHandlers.Count + " offenders=" + string.Join(",", noisyHandlers) + ")");
+
         using var pe = new MemoryStream();
         var emit = updated!.Emit(pe);
         Check(emit.Success, "generated code compiles (" + string.Join("; ", emit.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.GetMessage())) + ")");

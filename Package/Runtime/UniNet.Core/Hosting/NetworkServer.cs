@@ -80,6 +80,15 @@ namespace UniNet.Core.Hosting
         private readonly System.Collections.Concurrent.ConcurrentDictionary<long, RpcRateWindow> _rpcWindows = new();
         private long _rateLimitedDrops;
 
+        // S1/S2 (audit R1-F22/F23) — quiet drop accounting for the GAME ServerRpc path (the system wires have their own
+        // counters below). Both gates run on the dispatch thread before/around parsing, so a per-message log would hand an
+        // approved-but-malicious client an unlimited console-flooding lever; these counters are the only observable.
+        // Per-connection state exists only for the oversized bound (the rate-limit window shape is not needed — there is no
+        // per-window decision) and is keyed separately from _connections for the same lock-contention reason as _rpcWindows.
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<long, RpcDropCounter> _oversizedRpcDropsByConn = new();
+        private long _oversizedServerRpcDrops;
+        private long _malformedServerRpcDrops;
+
         // Pre-auth hardening — per-connection fixed-window cap for the SYSTEM wires (7/8/10/12/15). Those wires bypass the
         // CON-001 approval gate by design (the handshake must survive it), so without their own cap an unauthenticated peer
         // can drive unbounded parse/dispatch work. Exactly the ServerRpc gate's shape (same window type, monotonic clock).
@@ -220,11 +229,24 @@ namespace UniNet.Core.Hosting
         }
 
         /// <summary>
-        /// Per-connection ServerRpc rate limit in calls/second (ADR-0032) — 0 = unlimited (default, opt-in).
-        /// Enforced in the generated dispatch before the handler runs; over-limit calls are dropped (empty response)
-        /// and counted. Set from game bootstrap; a generous normal-gameplay ceiling keeps floods (macros/cheats) out.
+        /// Per-connection ServerRpc rate limit in calls/second (ADR-0032) — default 256, 0 = unlimited (explicit escape
+        /// hatch). Secure by default (audit R1-F22): the shipped default used to be unlimited, so a documented quick-start
+        /// server accepted an unbounded ServerRpc flood. The value matches
+        /// <see cref="UniNetEndpointOptions.ServerRpcRateLimitPerSecond" /> and is applied by UniNetManager.ServerAsync from
+        /// the resolved endpoint options, so an option-less start is rate limited too. Enforced in the generated dispatch
+        /// before the handler runs; over-limit calls are dropped (empty response) and counted
+        /// (<see cref="RateLimitedServerRpcDrops"/>). A generous normal-gameplay ceiling keeps floods (macros/cheats) out.
         /// </summary>
-        public int ServerRpcRateLimitPerSecond { get; set; }
+        public int ServerRpcRateLimitPerSecond { get; set; } = 256;
+
+        /// <summary>
+        /// S1 (audit R1-F22) — upper bound in bytes of a game ServerRpc payload, checked by the generated server dispatch
+        /// BEFORE parsing. Default 65536; 0 or negative = unlimited (explicit escape hatch). An oversized frame is dropped quietly and
+        /// counted in <see cref="OversizedServerRpcDrops"/> / <see cref="GetOversizedServerRpcDrops"/>: the bound exists so
+        /// one approved client cannot hand the receive path an arbitrarily large parse (the rate limit bounds the count, not
+        /// the size, of the work). Set from UniNetEndpointOptions.MaxServerRpcPayloadBytes by UniNetManager.ServerAsync.
+        /// </summary>
+        public int MaxServerRpcPayloadBytes { get; set; } = 65536;
 
         /// <summary>
         /// Pre-auth system-wire rate limit in messages/second per connection (wires 7 version declaration, 8 RTT report,
@@ -871,6 +893,7 @@ namespace UniNet.Core.Hosting
                                 _playerObjects.Remove(conn.ConnId);   // ADR-0031 — the mapping dies with the connection, AFTER the event (ClientDisconnected handlers can still read GetPlayerObject for custom cleanup — loot drops etc.)
                                 _rpcWindows.TryRemove(conn.ConnId, out _);   // ADR-0032 — rate state dies with the connection
                                 _systemWireWindows.TryRemove(conn.ConnId, out _);   // pre-auth hardening — system-wire rate state dies with the connection
+                                _oversizedRpcDropsByConn.TryRemove(conn.ConnId, out _);   // R1-F22 — per-connection oversized-drop state dies with the connection (an approved client must not grow it by reconnecting)
                                 conn.PendingScenes.Clear();   // ADR-0035/0057 — the scene gate readiness dies with the connection (CheckSceneGate skips disconnected)
                                 CheckSceneGate();   // departure may complete the gate
                             }
@@ -1135,6 +1158,48 @@ namespace UniNet.Core.Hosting
         }
 
         /// <summary>
+        /// S1 (audit R1-F22) — records one game ServerRpc dropped for exceeding <see cref="MaxServerRpcPayloadBytes"/>,
+        /// called by the generated server dispatch BEFORE parsing. Quiet by design (an approved client could otherwise
+        /// drive one log per oversized packet): <see cref="OversizedServerRpcDrops"/> and the per-connection
+        /// <see cref="GetOversizedServerRpcDrops"/> are the ONLY observables. Its own counter/dictionary — deliberately not
+        /// shared with the rate-limit drops or the rejection-log throttle, so each signal stays readable on its own.
+        /// Runtime enforcement point — not intended for direct game calls.
+        /// </summary>
+        public void ReportOversizedServerRpc(long connId)
+        {
+            System.Threading.Interlocked.Increment(ref _oversizedServerRpcDrops);
+            var c = _oversizedRpcDropsByConn.GetOrAdd(connId, static _ => new RpcDropCounter());
+            lock (c) c.Drops++;
+        }
+
+        /// <summary>Total game ServerRpc calls dropped for exceeding <see cref="MaxServerRpcPayloadBytes"/> (all connections, since server start).</summary>
+        public long OversizedServerRpcDrops => System.Threading.Interlocked.Read(ref _oversizedServerRpcDrops);
+
+        /// <summary>Oversized game ServerRpc drops for one connection (0 for unknown/never-dropped connections).</summary>
+        public long GetOversizedServerRpcDrops(long connId)
+        {
+            if (!_oversizedRpcDropsByConn.TryGetValue(connId, out var c)) return 0;
+            lock (c) return c.Drops;   // consistent with the write side — no torn 64-bit read on 32-bit runtimes
+        }
+
+        /// <summary>
+        /// S2 (audit R1-F23) — records one game ServerRpc dropped as malformed (short/truncated frame, forged length prefix,
+        /// or unconsumed trailing bytes), called by the generated server dispatch from its parse catch. Quiet by design: the
+        /// old behavior logged a full stack trace PER PACKET, which an approved-but-malicious client could drive at will, so
+        /// <see cref="MalformedServerRpcDrops"/> is the ONLY observable for the drop. Deliberately separate from the
+        /// ownership-rejection / rate-limit log throttles (<see cref="ReportServerRpcRejection"/>, <see cref="ReportRateLimitDrop"/>)
+        /// — this path keeps no sender set and no time window at all, and never consumes theirs (purpose separation).
+        /// <c>connId</c> (kept for call-site symmetry, ignored here) identifies the sender (same shape as
+        /// <see cref="ReportUnapprovedServerRpc"/>); this drop is counted globally, since the malformed signal is diagnostic
+        /// rather than per-attacker accounting.
+        /// Runtime enforcement point — not intended for direct game calls.
+        /// </summary>
+        public void ReportMalformedServerRpc(long _) => System.Threading.Interlocked.Increment(ref _malformedServerRpcDrops);   // parameter kept for call-site symmetry; the count is global by contract
+
+        /// <summary>Total game ServerRpc calls dropped as malformed/unparsable (all connections, since server start) — the only observable for those quiet drops.</summary>
+        public long MalformedServerRpcDrops => System.Threading.Interlocked.Read(ref _malformedServerRpcDrops);
+
+        /// <summary>
         /// Rate-limit gate for one SYSTEM wire message (wires 7/8/10/12/15) — called by the generated system handlers on
         /// entry, after the traffic counters and before any parsing. Fixed 1-second window per connection, same shape as
         /// <see cref="AllowsServerRpc"/>; over-limit messages are refused and counted (<see cref="SystemWireDrops"/>).
@@ -1189,6 +1254,12 @@ namespace UniNet.Core.Hosting
         {
             public int Count;
             public double WindowStart;
+            public long Drops;
+        }
+
+        /// <summary>Per-connection drop counter with no window (S1 oversized game ServerRpc bound — the decision needs no time state).</summary>
+        private sealed class RpcDropCounter
+        {
             public long Drops;
         }
 

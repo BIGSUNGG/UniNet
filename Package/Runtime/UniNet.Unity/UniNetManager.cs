@@ -23,6 +23,9 @@ namespace UniNet.Unity
             // Engine fault logger — Core stays UnityEngine-free; replication-tick serializer faults (ADR-0020)
             // surface as exceptions in the Console instead of silently vanishing into the no-op default.
             UniNetEnvironment.LogFault = ex => Debug.LogException(ex);
+            // S1 (audit R1-F22) — non-fault warning sink for startup configuration advice (plaintext credential path etc.).
+            // Core keeps a no-op default; the engine layer is what makes the advice visible.
+            UniNetEnvironment.LogWarning = message => Debug.LogWarning(message);
         }
 
         private static RpcListenHandle _listenHandle;
@@ -49,10 +52,10 @@ namespace UniNet.Unity
         {
             var factory = RequireFactory();
             UniNetDriver.Ensure();
+            var resolved = ResolveServerOptions(options);   // S1 — never null past this point: the safe defaults always apply
+            WarnIfUnencryptedCredentialPath(resolved);   // S1 — one warning per start when credentials would travel in the clear
             var server = new NetworkServer();
-            server.ExpectedProtocolVersion = options?.ProtocolVersion ?? UniNet.Core.UniNetInfo.Version;   // ADR-0028 — handshake expectation
-            server.VersionDeclareTimeoutMs = options?.VersionDeclareTimeoutMs ?? 10000;   // CON-001 — undeclared-connection kick timeout (0 = hold indefinitely)
-            server.ConnectionApprover = options?.ConnectionApprover;   // CON-002 — game approval gate (null = CON-001 behavior)
+            ApplyServerOptions(server, resolved);
             UniNetEnvironment.SetServer(server);
             NetworkBehaviour.RegisterAllToServer();
 
@@ -63,11 +66,12 @@ namespace UniNet.Unity
             // generation and are re-admitted automatically (NetworkServer.Generation comparison).
             try
             {
-                var handle = options != null
-                    ? await RpcHost.ListenWithOptionsAsync<HubBase>(port, options.ToRpcEndpointOptions(),
-                        factory.CreateServerHub, OnConnected(server))
-                    : await RpcHost.ListenAsync<HubBase>(port, null,
-                        factory.CreateServerHub, OnConnected(server));
+                // S1 (audit R1-F22) — ALWAYS the options overload. The old `options == null` fallback went through
+                // RpcHost.ListenAsync(port, null), which silently bypassed every bound (MaxConnections included), so the
+                // documented no-options quick-start came up with no connection cap. ResolveServerOptions turns a missing
+                // option set into one carrying the secure defaults, and the listener now always receives the real values.
+                var handle = await RpcHost.ListenWithOptionsAsync<HubBase>(port, resolved.ToRpcEndpointOptions(),
+                    factory.CreateServerHub, OnConnected(server));
 
                 _listenHandle = handle;
             }
@@ -76,6 +80,44 @@ namespace UniNet.Unity
                 UniNetEnvironment.SetServer(null);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// S1 (audit R1-F22) — the endpoint options a server start actually runs with. Null (the no-options quick-start, and
+        /// the HostAsync(port) path) becomes a fresh <see cref="UniNetEndpointOptions"/>, whose defaults are the secure ones
+        /// (connection cap 256, game ServerRpc rate limit 256/s, game ServerRpc payload bound 65536 bytes). A caller-supplied
+        /// instance is returned UNCHANGED — an explicit 0 stays 0, i.e. the documented unlimited escape hatch keeps working.
+        /// </summary>
+        internal static UniNetEndpointOptions ResolveServerOptions(UniNetEndpointOptions options)
+            => options ?? new UniNetEndpointOptions();
+
+        /// <summary>
+        /// S1 (audit R1-F22) — pushes the resolved options onto the server runtime. Split out of <see cref="ServerAsync"/> so
+        /// the option↔runtime mapping is observable without binding a socket (the EditMode suite asserts exactly this): every
+        /// bound the options carry must reach the instance that enforces it, otherwise the secure defaults stop at the options
+        /// object and an option-less start is still wide open.
+        /// </summary>
+        internal static void ApplyServerOptions(NetworkServer server, UniNetEndpointOptions resolved)
+        {
+            server.ExpectedProtocolVersion = resolved.ProtocolVersion ?? UniNet.Core.UniNetInfo.Version;   // ADR-0028 — handshake expectation
+            server.VersionDeclareTimeoutMs = resolved.VersionDeclareTimeoutMs;   // CON-001 — undeclared-connection kick timeout (0 = hold indefinitely)
+            server.ConnectionApprover = resolved.ConnectionApprover;   // CON-002 — game approval gate (null = CON-001 behavior)
+            server.ServerRpcRateLimitPerSecond = resolved.ServerRpcRateLimitPerSecond;   // ADR-0032 / S1 — option default and runtime default agree (256)
+            server.MaxServerRpcPayloadBytes = resolved.MaxServerRpcPayloadBytes;   // S1 — pre-parse game ServerRpc payload bound
+        }
+
+        /// <summary>
+        /// S1 (audit R1-F22) — one warning per server start when the game-credential path (CON-002
+        /// <see cref="UniNetEndpointOptions.ConnectionApprover"/>) runs over PLAINTEXT transport (no
+        /// <see cref="UniNetEndpointOptions.ServerCertificate"/>, i.e. no DTLS). Not a fault — encryption is a deployment
+        /// decision (ADR-0047) — but it is the combination that silently ships credentials in the clear, so it is reported
+        /// through <see cref="UniNetEnvironment.LogWarning"/> once at start (never per connection, never per packet).
+        /// </summary>
+        internal static void WarnIfUnencryptedCredentialPath(UniNetEndpointOptions resolved)
+        {
+            if (resolved == null || resolved.ServerCertificate != null || resolved.ConnectionApprover == null) return;
+            UniNetEnvironment.LogWarning(
+                "[UniNet] 서버가 자격증명 승인 경로(ConnectionApprover)를 평문으로 시작합니다 — ServerCertificate(DTLS)를 설정하지 않으면 클라이언트 자격증명이 암호화되지 않습니다 (ADR-0047).");
         }
 
         /// <summary>

@@ -208,7 +208,7 @@ server.DisconnectClient(connId, UniNetDisconnectReason.Kicked);    // force-disc
 server.SetOwner(item.NetId, pickerConnId);                        // explicit ownership transfer (ADR-0030) — pickups/vehicles; 0 releases (reassignment adopts)
 server.SetPlayerObject(connId, avatar.NetId);                    // declare the connection's avatar (ADR-0031) — auto-cleared on detach (readable inside the disconnect handler)
 UniNetManager.DestroyObjectsOwnedBy(connId);                    // departure cleanup — network destroy + local GO destroy of the leaver's dynamic objects (Core server.DestroyObjectsOwnedBy is network-only)
-server.ServerRpcRateLimitPerSecond = 120;                          // per-connection flood guard (ADR-0032) — 0 = unlimited; drops counted in RateLimitedServerRpcDrops
+server.ServerRpcRateLimitPerSecond = 120;                          // per-connection flood guard (ADR-0032) — default 256, 0 = unlimited; drops counted in RateLimitedServerRpcDrops
 server.SystemWireRateLimitPerSecond = 32;                          // handshake-wire guard (default 32/s, 0 = unlimited) — wires 7/8/10/12/15 bypass the approval gate, so they carry their own per-connection cap; drops counted in SystemWireDrops
 server.SessionGraceSeconds = 10;  // reconnect grace (ADR-0034) — preserve ownership for 10 s; 0 = off
 // The session token behind it (ADR-0041) is a 256-bit random opaque string issued in the Welcome and carried by
@@ -493,7 +493,7 @@ private void RpcFire_Implementation(float dirX, float dirY, double hitTime)
 All transport-level configuration lives in `UniNetEndpointOptions` — game code never touches the underlying stack types:
 
 - `ConnectionKey` — shared secret for handshakes (reject foreign clients early).
-- `ConnectTimeoutMs`, `MaxConnections` — handshake timeout and connection cap.
+- `ConnectTimeoutMs`, `MaxConnections` — handshake timeout and connection cap (**default 256**, `0` = unlimited, negative = reject all). Starting a server without options now applies the secure defaults (`MaxConnections` 256, `ServerRpcRateLimitPerSecond` 256, `MaxServerRpcPayloadBytes` 65536) instead of bypassing them.
 - `EnableCrc32c` — optional packet integrity check.
 - DTLS 1.2 — `ServerCertificate` (X509Certificate2), `TlsTargetHost`, `TlsAllowNameOnlyCertificateMatch`, or a custom `TlsCertificateValidation` callback (supports certificate pinning).
 

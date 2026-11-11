@@ -5,7 +5,8 @@ namespace UniNet.Tests
 {
     /// <summary>
     /// Per-connection ServerRpc rate limiting (ADR-0032) — fixed-window gate, drop accounting, window refresh,
-    /// and the unlimited default. The generated-dispatch drop path runs in PlayMode (RpcRateLimitPlayTests).
+    /// and the unlimited escape hatch. The generated-dispatch drop path runs in PlayMode (RpcRateLimitPlayTests); the
+    /// secure-by-default contract (default 256/s, option-less start included) is pinned in SecureDefaultsTests (S1/R1-F22).
     /// </summary>
     public sealed class RpcRateLimitTests
     {
@@ -18,13 +19,13 @@ namespace UniNet.Tests
         [TearDown]
         public void TearDown()
         {
-            UniNetEnvironment.SetServer(null);
+            UniNetEnvironment.SetServer(null);   // server state is per-test — never leaked into the next case
         }
 
         [Test]
-        public void 기본값_무제한은_항상_허용한다()
+        public void 명시적_0은_무제한_이스케이프로_항상_허용한다()
         {
-            var server = new NetworkServer();   // ServerRpcRateLimitPerSecond = 0 (default)
+            var server = new NetworkServer { ServerRpcRateLimitPerSecond = 0 };   // S1/R1-F22 — 0 is now an EXPLICIT escape hatch (the default is 256)
             UniNetEnvironment.SetServer(server);
             var ch = new RecordingChannel();
             server.AttachConnection(ch);
