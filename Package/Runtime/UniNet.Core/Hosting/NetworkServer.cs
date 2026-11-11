@@ -2212,7 +2212,9 @@ namespace UniNet.Core.Hosting
                             // The rate deadline still advances: a deterministic fault (e.g. an over-limit collection kept as-is)
                             // would otherwise re-throw at the full send rate and flood the console with stack traces.
                             UniNetEnvironment.LogFault(ex);
-                            if (timed && hz > 0f) sub.NextReplicateTime = time + 1f / hz;   // fault backoff — one period
+                            // Fault backoff — a deterministic fault must not re-throw (and log a stack trace) at the send rate.
+                            // Immediate mode has no period, so fall back to a one-second floor instead of retrying every tick.
+                            sub.NextReplicateTime = time + (timed && hz > 0f ? 1f / hz : 1f);
                             continue;
                         }
                         if (IsEmpty(toOwner) && IsEmpty(toOthers))
