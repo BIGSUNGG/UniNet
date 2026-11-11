@@ -83,7 +83,7 @@ goal `20261110140734-b58vqh`의 원장이다. 보안·속도·구조(확장성·
 | 묶음 | 범위 | 상태 | 증거 |
 | --- | --- | --- | --- |
 | S | R1-F01~F08, R1-F24 | **완료 · 커밋됨** (`bfd324e`, 단언 보강 `cf4a429`) | 생성기 59/59 ×2경로(`Builds/gen-tests-r1s3.log`), EditMode 356/355/0/1(`Builds/tests-editmode-r1s2.xml`), PlayMode 52/52 ×2(`Builds/gates-pm5.status`·`Builds/gates-pm6.status`), 2proc CLIENT/SERVER EXIT=0·score=89 |
-| P | R1-F09~F15 | **P1(F09·F13·F14) 완료 `861cd85`** · P2(F10·F11·F12·F15) 미착수 | `Builds/gen-tests-p1c.log`, `Builds/tests-editmode-p1b.xml`, `Builds/gates-p1e.status` |
+| P | R1-F09~F15 | **P1 완료 `861cd85`** · **P2(F10·F11·F12) 구현 완료·게이트 재확인 중**, F15는 와이어 변경 필요로 DECIDE | `Builds/gen-tests-p1c.log`, `Builds/tests-editmode-p1b.xml`, `Builds/gates-p1e.status` |
 | T | R1-F16~F21 | 미착수 | — |
 | D | R1-F22~F23 | 미착수(보안 파괴 변경 — 기본값 의미 변경은 원장 정책상 허용 범위) | — |
 
@@ -96,6 +96,13 @@ goal `20261110140734-b58vqh`의 원장이다. 보안·속도·구조(확장성·
 **도구 오탐 기록:** pi-lens가 ①`UniNet.Generated.__UniNetRegistration`(생성기 방출 타입, 디스크에 없음) ②`RecordingChannel`·`TestPortAllocator`(같은 네임스페이스·같은 asmdef의 internal 타입)을 "찾을 수 없음"으로 반복 차단했다. 실제 Unity 컴파일은 통과했고 NUnit XML에 해당 테스트 6건이 실행 기록으로 남았다 — 게이트 판정은 Unity 컴파일·실행 증거를 따른다.
 
 | R1-F25 | PlayMode 실세션 테스트가 **고정 5초 대기**에 의존해 부하에 취약하다(느린 실행 125s에서 4건 동시 실패, 조용한 실행 51~55s에서 전부 통과). 로그에 바인드 오류·풀 손상·새 카운터 드롭 흔적 없음 → 프레임워크 결함이 아니라 테스트 견고성 문제 | `Builds/tests-playmode-p1d.log`(4 실패) vs `p1e`·`p1f`(52/52) | 테스트 |
+
+**P2 묶음(R1-F10·F11·F12) — 구현 완료, 게이트 재확인 중(미커밋):**
+- 적용: ①`IsRelevant` 포즈 전달 오버로드(`ref SpawnPose`)로 (객체×연결) 트랜스폼 재조회 제거(3-인자 공개 경로 유지) ②`BroadcastSpawn`이 소유자/비소유자 변형을 지연 1회 인코딩 ③`SnapshotConnections()`가 attach/롤백/detach에서만 불변 스냅숏 재발행, 읽기 지점 무락·무할당 ④`_pending` 정렬을 비캡처 비교자 + 사전 계산 점수로 교체.
+- 건너뜀(근거 기록): `ReassignOwnership` 연결당 1메시지는 **여러 netId를 담는 owner-update 와이어가 필요**해 와이어 변경 승인 대상 → 미적용. `DeferredDelta` 프리리스트·`SnapshotObjectsInto` 스크래치는 수명·동시성 위험으로 보류. `SendCatchup`/`SendOwnershipBaseline` 포즈 전달은 연결 루프가 아니어서 이득 대비 시그니처 변경 위험이 커 보류.
+- 증거: EditMode **361/360/0/1**(신규 `HotPathAllocationTests` 4/4 실행, `Builds/tests-editmode-p2.xml`), 2proc **CLIENT/SERVER EXIT=0 score=89**(`Builds/2proc-p2b-server.log`), PlayMode 51/52 — 실패 1건은 `대기 시간 초과: B 접속 Welcome`, 실행 106s(부하 상태)로 **R1-F25와 동일 계열**이며 새 실패 모드 아님.
+- 남은 위험(워커 보고): attach 스냅숏 발행과 롤백 발행 사이 µs 구간에서 lock-free 읽기가 거부 연결을 잠깐 볼 수 있고 그 연결의 `_visible` 항목이 남을 수 있다. `IsNetworkRelevant` 훅이 패스 중 트랜스폼을 움직이면 패스 시작 시점 포즈로 판정한다(정상 코드에서는 무차이).
+- 다음: 조용한 머신에서 PlayMode 2연속 클린 확인 후 커밋. 계속 실패하면 P2-a/c1을 되돌려 비교한다.
 
 #### 1.2 DECIDE (반복 종료 후 질문)
 
