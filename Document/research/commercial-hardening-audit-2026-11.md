@@ -83,7 +83,7 @@ goal `20261110140734-b58vqh`의 원장이다. 보안·속도·구조(확장성·
 | 묶음 | 범위 | 상태 | 증거 |
 | --- | --- | --- | --- |
 | S | R1-F01~F08, R1-F24 | **완료 · 커밋됨** (`bfd324e`, 단언 보강 `cf4a429`) | 생성기 59/59 ×2경로(`Builds/gen-tests-r1s3.log`), EditMode 356/355/0/1(`Builds/tests-editmode-r1s2.xml`), PlayMode 52/52 ×2(`Builds/gates-pm5.status`·`Builds/gates-pm6.status`), 2proc CLIENT/SERVER EXIT=0·score=89 |
-| P | R1-F09~F15 | **P1 완료 `861cd85`** · **P2(F10·F11·F12) 구현 완료·게이트 재확인 중**, F15는 와이어 변경 필요로 DECIDE | `Builds/gen-tests-p1c.log`, `Builds/tests-editmode-p1b.xml`, `Builds/gates-p1e.status` |
+| P | R1-F09~F15 | **P1 완료 `861cd85`** · **P2 구현 완료·stash 보존(환경 때문에 PlayMode 미검증)**, F15는 와이어 변경 필요로 DECIDE | `Builds/gen-tests-p1c.log`, `Builds/tests-editmode-p1b.xml`, `Builds/gates-p1e.status` |
 | T | R1-F16~F21 | 미착수 | — |
 | D | R1-F22~F23 | 미착수(보안 파괴 변경 — 기본값 의미 변경은 원장 정책상 허용 범위) | — |
 
@@ -103,6 +103,10 @@ goal `20261110140734-b58vqh`의 원장이다. 보안·속도·구조(확장성·
 - 증거: EditMode **361/360/0/1**(신규 `HotPathAllocationTests` 4/4 실행, `Builds/tests-editmode-p2.xml`), 2proc **CLIENT/SERVER EXIT=0 score=89**(`Builds/2proc-p2b-server.log`), PlayMode 51/52 — 실패 1건은 `대기 시간 초과: B 접속 Welcome`, 실행 106s(부하 상태)로 **R1-F25와 동일 계열**이며 새 실패 모드 아님.
 - 남은 위험(워커 보고): attach 스냅숏 발행과 롤백 발행 사이 µs 구간에서 lock-free 읽기가 거부 연결을 잠깐 볼 수 있고 그 연결의 `_visible` 항목이 남을 수 있다. `IsNetworkRelevant` 훅이 패스 중 트랜스폼을 움직이면 패스 시작 시점 포즈로 판정한다(정상 코드에서는 무차이).
 - 다음: 조용한 머신에서 PlayMode 2연속 클린 확인 후 커밋. 계속 실패하면 P2-a/c1을 되돌려 비교한다.
+
+**환경 차단 요소(확정): 이 머신에서 PlayMode 실세션 테스트가 신뢰 불가.** 전송계(동봉 Communication DLL)가 **고정 멀티캐스트 포트**(UDP 34997·54997)를 사용하는데, 같은 머신에서 실행 중인 다른 Unity 프로세스가 그 포트를 점유하고 있다. 관측: `Get-NetUDPEndpoint -LocalPort 34997` → `OwningProcess 38044`, `54997` → `38044`(ck-darkness 계열, 6000.3.14f1). 이 상태에서 PlayMode 실행이 84~126초로 느려지고 실패는 **항상 `대기 시간 초과: Welcome 수신` 계열 핸드셰이크 타임아웃**이다(코드 어서션 실패 아님). 같은 코드가 조용한 상태(51~55초 실행)에서는 52/52 6회 연속 통과했다(`gates-pm3·pm4·pm5·pm6·p1e·p1f`). 포트 해제 상태에서 단일 테스트 재실행은 통과(`Builds/tests-single.xml`). **결론: R1-F25(고정 대기 취약)는 코드 결함이 아니라 환경 제약이며, PlayMode 게이트는 다른 Unity 프로세스가 전송계 고정 포트를 쓰지 않는 상태에서만 유효하다.**
+
+**P2 묶음(R1-F10·F11·F12) — 구현 완료, 환경 때문에 게이트 미완(미커밋, `git stash`에 `P2-wip`으로 보존):** EditMode **361/360/0/1**(신규 `HotPathAllocationTests` 4/4, `Builds/tests-editmode-p2.xml`), 2proc **EXIT 0·score=89**(`Builds/2proc-p2b-server.log`), PlayMode는 위 환경 요인으로 49~51/52(실패 전부 Welcome 타임아웃). P2 적용 상태에서 관측된 비-타임아웃 어서션 1건(`소유자와_연결_타깃_ClientRpc…`)은 P2 제거 상태에서 단일 재실행 시 통과했으나, 같은 실행의 핸드셰이크 실패에 따른 상태 오염 가능성을 배제할 수 없어 **P2는 미검증으로 남긴다.**
 
 #### 1.2 DECIDE (반복 종료 후 질문)
 

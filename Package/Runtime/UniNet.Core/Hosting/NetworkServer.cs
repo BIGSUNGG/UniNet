@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Runtime.ExceptionServices;
 using MessageProtocol.Serialize;
 
@@ -18,6 +19,14 @@ namespace UniNet.Core.Hosting
         private readonly object _gate = new();
         private readonly Dictionary<ulong, ServerObjectEntry> _objects = new();
         private readonly List<ServerConnection> _connections = new();
+
+        // R1-F12 — the published read-only view of _connections. Republished (never mutated in place) only when the registry
+        // changes — attach, admission rollback, detach — all under _gate. A reader therefore gets the set as of the moment it
+        // read the field without taking the lock or copying the list, and a caller holding an older snapshot keeps seeing the
+        // set it captured (the same point-in-time contract the previous per-call copy had). volatile: the array and the
+        // wrapper are fully built before the reference is published, so a lock-free reader never observes a partial list.
+        private volatile ReadOnlyCollection<ServerConnection> _connectionsSnapshot
+            = Array.AsReadOnly(Array.Empty<ServerConnection>());
         private long _nextConnId = 1;
         private ulong _nextDynamicNetId = 1;
         private int _rrCursor;
@@ -32,6 +41,16 @@ namespace UniNet.Core.Hosting
         private readonly List<DeferredDelta> _queue = new();
         private readonly List<DeferredDelta> _pending = new();
         private readonly Dictionary<(ulong NetId, byte SubId), double> _queuedPriorities = new();
+
+        // R1-F12 — the tick's send order (higher effective priority first, oldest Seq first on a tie) as a NON-capturing
+        // comparison over fields stamped on the candidate itself: the previous inline lambda allocated a closure every tick
+        // and redid the score math plus two dictionary probes per comparison. SortScore is restamped for every candidate each
+        // tick and Seq is unique, so this produces the exact order the lambda produced.
+        private static readonly Comparison<DeferredDelta> ByEffectivePriority = (a, b) =>
+        {
+            int cmp = b.SortScore.CompareTo(a.SortScore);
+            return cmp != 0 ? cmp : a.Seq.CompareTo(b.Seq);
+        };
         private bool[] _relevanceScratch = Array.Empty<bool>();
         private ulong[] _relevanceOverflowScratch = Array.Empty<ulong>();
         private long _seq;
@@ -542,15 +561,21 @@ namespace UniNet.Core.Hosting
             if (entry == null) return;
 
             GetSpawnTransform(entry, out float px, out float py, out float pz, out float qx, out float qy, out float qz, out float qw);
+            // R1-F10 — the position is already in hand, so the relevance pass reuses it instead of re-reading the provider per connection.
+            var pose = new SpawnPose { Captured = true, HasTransform = entry.Instance is IUniNetSpawnTransform, Px = px, Py = py, Pz = pz };
+            SpawnPayload ownerPayload = null, othersPayload = null;   // R1-F11 — at most two encoded variants (only isOwner differs per recipient), built on first use
             foreach (var conn in SnapshotConnections())
             {
                 if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001 — undeclared connections receive no game data; SCN-002 — scene-held connections wait for the ready report
-                if (!IsRelevant(entry, conn, netId)) continue;   // irrelevant connection — skip the spawn (sent when it becomes relevant)
+                if (!IsRelevant(entry, conn, netId, ref pose)) continue;   // irrelevant connection — skip the spawn (sent when it becomes relevant)
                 GetVisibleSet(conn.ConnId).Add(netId);
                 GetEverVisibleSet(conn.ConnId).Add(netId);
                 InvalidateDeferredRecipient(netId, conn.ConnId);
                 conn.Channel.SendOwnerUpdate(netId, entry.OwnerConnId);   // owner baseline before the state — a frame between state and notice would twist the initial spawn's Notify owner view (OWN-001)
-                SendSpawnState(conn.Channel, netId, entry, px, py, pz, qx, qy, qz, qw, conn.ConnId == entry.OwnerConnId);
+                SpawnPayload payload;
+                if (conn.ConnId == entry.OwnerConnId) payload = ownerPayload ??= EncodeSpawnState(entry, isOwner: true);
+                else payload = othersPayload ??= EncodeSpawnState(entry, isOwner: false);
+                conn.Channel.SendSpawn(netId, px, py, pz, qx, qy, qz, qw, entry.PrefabId, (byte)entry.Subs.Length, payload.TypeKeys, payload.States);
             }
         }
 
@@ -688,6 +713,7 @@ namespace UniNet.Core.Hosting
                 // callback, even when version checking itself is inactive: the declaration is the only moment the
                 // credential arrives, so waiting for it is what makes the gate reachable on every connection.
                 _connections.Add(conn);
+                PublishConnectionsSnapshot();   // R1-F12 — the registry changed; tick readers get a new immutable view
                 _connById[conn.ConnId] = conn;   // pre-auth hardening — dispatch-thread O(1) lookup index (re-assignment is harmless)
                 var connId = conn.ConnId;
                 var sessionToken = conn.SessionToken;
@@ -702,6 +728,7 @@ namespace UniNet.Core.Hosting
                 // F12 — reject admission at capacity or while reserved cleanup is backlogged (even if normal work made room).
                 // Roll the registration back completely (no half-attached residue) while still under the gate.
                 _connections.RemoveAt(_connections.Count - 1);
+                PublishConnectionsSnapshot();   // R1-F12 — rollback republishes so the view drops the rejected connection again. A lock-free reader can glimpse it inside this same gate section (add-publish → rollback); the publish must precede the admission enqueue, because the queued post-approval work reads the snapshot on the main thread
                 _connById.TryRemove(conn.ConnId, out _);
                 _approvedConns.TryRemove(conn.ConnId, out _);
                 channel.UniNetConnId = 0;
@@ -798,6 +825,7 @@ namespace UniNet.Core.Hosting
                         _approvedConns.TryRemove(conn.ConnId, out _);   // CON-001 — the approval index dies with the connection (unknown → unapproved)
                         _connById.TryRemove(conn.ConnId, out _);   // pre-auth hardening — the dispatch index dies with the connection HERE (same visibility as the _connections removal below; the cleanup lambda runs a queue hop later)
                         _connections.RemoveAt(i);
+                        PublishConnectionsSnapshot();   // R1-F12 — same visibility as the removal: the departed connection is gone from the snapshot immediately
                         bool wasApproved = conn.VersionApproved;   // CON-001 — a never-approved connection never surfaced to the game (no event, no grace session); it owns nothing
                         Action cleanup = () =>
                         {
@@ -854,11 +882,16 @@ namespace UniNet.Core.Hosting
             }
         }
 
-        /// <summary>List of live connections (a copy).</summary>
-        public IReadOnlyList<ServerConnection> SnapshotConnections()
-        {
-            lock (_gate) return _connections.ToArray();
-        }
+        /// <summary>
+        /// List of live connections — an immutable snapshot of the registry. While the registry is unchanged every call returns
+        /// the SAME instance (R1-F12: no lock, no allocation on the tick hot path); an attach/detach publishes a new one and the
+        /// snapshot a caller already holds is never modified.
+        /// </summary>
+        public IReadOnlyList<ServerConnection> SnapshotConnections() => _connectionsSnapshot;
+
+        /// <summary>R1-F12 — republishes the immutable connection snapshot after a registry change (caller holds _gate).</summary>
+        private void PublishConnectionsSnapshot()
+            => _connectionsSnapshot = Array.AsReadOnly(_connections.ToArray());
 
         /// <summary>Applies a client's version declaration (ADR-0028 wire 7 — generated server hub) without a game credential.
         /// Kept for public-API compatibility (pre-CON-002 generated hubs and manual callers); the credential reads as empty.</summary>
@@ -1984,18 +2017,18 @@ namespace UniNet.Core.Hosting
                     }
                 }
                 _pending.AddRange(_queue);
-                _pending.Sort((a, b) =>
+                // R1-F12 — stamp each candidate's effective priority once (group override included), then sort with the cached,
+                // non-capturing comparer. Same ordering as the previous inline lambda, without the per-tick closure and the
+                // per-comparison score math / dictionary probes.
+                for (int i = 0; i < _pending.Count; i++)
                 {
-                    double effA = a.Priority * (1 + (timed ? time - a.EnqueuedAt : 0) / 0.1);
-                    double effB = b.Priority * (1 + (timed ? time - b.EnqueuedAt : 0) / 0.1);
-                    if (_queuedPriorities.Count != 0)
-                    {
-                        if (_queuedPriorities.TryGetValue((a.NetId, a.SubId), out double groupedA)) effA = groupedA;
-                        if (_queuedPriorities.TryGetValue((b.NetId, b.SubId), out double groupedB)) effB = groupedB;
-                    }
-                    int cmp = effB.CompareTo(effA);
-                    return cmp != 0 ? cmp : a.Seq.CompareTo(b.Seq);
-                });
+                    var item = _pending[i];
+                    double score = item.Priority * (1 + (timed ? time - item.EnqueuedAt : 0) / 0.1);
+                    if (_queuedPriorities.Count != 0 && _queuedPriorities.TryGetValue((item.NetId, item.SubId), out double grouped))
+                        score = grouped;   // the key's group highest wins — queued predecessor and fresh successor stay adjacent in priority
+                    item.SortScore = score;
+                }
+                _pending.Sort(ByEffectivePriority);
 
                 foreach (var item in _queue) item.Queued = false;
                 _queue.Clear();
@@ -2061,6 +2094,7 @@ namespace UniNet.Core.Hosting
                     bool unreliable = !item.ForceReliable
                         && (entryPolicy?.NetworkReplicationDelivery ?? Delivery.ReliableOrdered) == Delivery.Unreliable;
                     int recipientCursor = 0;
+                    SpawnPose pose = default;   // R1-F10 — one spawn read per candidate for every deferred recipient
                     for (int i = 0; i < connections.Count; i++)
                     {
                         var conn = connections[i];
@@ -2072,7 +2106,7 @@ namespace UniNet.Core.Hosting
                             while (recipientCursor < item.Recipients.Length && item.Recipients[recipientCursor] < conn.ConnId)
                                 recipientCursor++;
                             relevant = recipientCursor < item.Recipients.Length && item.Recipients[recipientCursor] == conn.ConnId
-                                && item.IsRecipientIndex(recipientCursor) && IsRelevant(entry, conn, item.NetId);
+                                && item.IsRecipientIndex(recipientCursor) && IsRelevant(entry, conn, item.NetId, ref pose);
                         }
                         else relevant = item.IsRecipientIndex(i);   // fresh candidates use this tick's index-stable visibility bits
                         if (!relevant) continue;
@@ -2192,6 +2226,7 @@ namespace UniNet.Core.Hosting
             held.Queued = false;
             int spent = 0;
             int recipientCursor = 0;
+            SpawnPose pose = default;   // R1-F10 — one spawn read per forced entry for every recipient
             for (int i = 0; i < connections.Count; i++)
             {
                 var conn = connections[i];
@@ -2200,7 +2235,7 @@ namespace UniNet.Core.Hosting
                 while (recipientCursor < held.Recipients.Length && held.Recipients[recipientCursor] < conn.ConnId)
                     recipientCursor++;
                 if (recipientCursor >= held.Recipients.Length || held.Recipients[recipientCursor] != conn.ConnId
-                    || !held.IsRecipientIndex(recipientCursor) || !IsRelevant(entry, conn, held.NetId))
+                    || !held.IsRecipientIndex(recipientCursor) || !IsRelevant(entry, conn, held.NetId, ref pose))
                     continue;
                 var payload = conn.ConnId == entry.OwnerConnId ? held.Owner : held.Others;
                 if (IsEmpty(payload)) continue;
@@ -2459,6 +2494,18 @@ namespace UniNet.Core.Hosting
         /// <summary>Whether an object is relevant to a connection — relevancy hook AND (grid membership OR cull distance against the viewer position). Always relevant without a policy.</summary>
         private bool IsRelevant(ServerObjectEntry entry, ServerConnection conn, ulong netId)
         {
+            SpawnPose pose = default;   // single-recipient caller — captured at most once, exactly as before (uncaptured = not read yet)
+            return IsRelevant(entry, conn, netId, ref pose);
+        }
+
+        /// <summary>
+        /// R1-F10 — the same relevance decision, with the object's spawn pose passed in so a (object × connection) pass reads the
+        /// provider ONCE per object instead of once per connection. <paramref name="pose"/> starts uncaptured and is filled by the
+        /// first connection that actually needs the cull test, so an object nobody cull-tests (cull=0, no viewer, no provider)
+        /// still never has its provider called. The verdict per connection is identical to the three-argument overload.
+        /// </summary>
+        private bool IsRelevant(ServerObjectEntry entry, ServerConnection conn, ulong netId, ref SpawnPose pose)
+        {
             if (entry.Instance is not IUniNetReplicationPolicy policy) return true;
             if (!policy.IsNetworkRelevant(conn.ConnId)) return false;
 
@@ -2466,17 +2513,14 @@ namespace UniNet.Core.Hosting
             // Grid membership gates only objects with their own cull distance — a cull=0 object keeps the P3 contract
             // ("never distance-culled") and is not grid-culled either (ADR-0026). For cull>0 objects the grid is a spatial
             // pre-filter (quantization error ≤ cellSize); their own cull distance still ANDs below.
-            if (_gridEnabled && cull > 0f && _viewerPositions.ContainsKey(conn.ConnId)
-                && !GridContains(conn.ConnId, netId))
-                return false;
-            if (cull > 0f
-                && _viewerPositions.TryGetValue(conn.ConnId, out var viewer)
-                && entry.Instance is IUniNetSpawnTransform transform)
-            {
-                transform.GetSpawnTransform(out float px, out float py, out float pz, out _, out _, out _, out _);
-                float dx = px - viewer.X, dy = py - viewer.Y, dz = pz - viewer.Z;
-                if (dx * dx + dy * dy + dz * dz > cull * cull) return false;
-            }
+            // The viewer lookup stays behind cull>0 — the common unculled object never touches the dictionary.
+            if (cull <= 0f) return true;
+            if (!_viewerPositions.TryGetValue(conn.ConnId, out var viewer)) return true;   // no viewer — fail-open (neither grid- nor distance-culled)
+            if (_gridEnabled && !GridContains(conn.ConnId, netId)) return false;
+            if (!pose.Captured) SpawnPose.Capture(entry, ref pose);
+            if (!pose.HasTransform) return true;   // no spawn-transform provider — the distance test cannot run (fail-open, the same type check the old inline read had)
+            float dx = pose.Px - viewer.X, dy = pose.Py - viewer.Y, dz = pose.Pz - viewer.Z;
+            if (dx * dx + dy * dy + dz * dz > cull * cull) return false;
             return true;
         }
 
@@ -2497,6 +2541,7 @@ namespace UniNet.Core.Hosting
             if (_relevanceOverflowScratch.Length < overflowWords) _relevanceOverflowScratch = new ulong[overflowWords];
             Array.Clear(_relevanceOverflowScratch, 0, overflowWords);
             bool anyRelevant = false;
+            SpawnPose pose = default;   // R1-F10 — one spawn read per object for the whole connection pass (uncaptured until a cull test needs it)
             for (int i = 0; i < conns.Count; i++)
             {
                 var conn = conns[i];
@@ -2506,7 +2551,7 @@ namespace UniNet.Core.Hosting
                     continue;   // blocked connections neither receive re-entry baselines nor seed visibility before catch-up
                 }
                 var seen = GetVisibleSet(conn.ConnId);
-                if (IsRelevant(entry, conn, netId))
+                if (IsRelevant(entry, conn, netId, ref pose))
                 {
                     _relevanceScratch[i] = anyRelevant = true;
                     if (i >= 64) _relevanceOverflowScratch[i / 64 - 1] |= 1ul << (i % 64);
@@ -2566,7 +2611,32 @@ namespace UniNet.Core.Hosting
             public ViewerPosition(float x, float y, float z) { X = x; Y = y; Z = z; }
         }
 
-        /// <summary>One delta candidate — EnqueuedAt anchors starvation; RelevantMask is tick-local (low 64), Recipients survives deferral.</summary>
+        /// <summary>
+        /// R1-F10 — an object's spawn position captured once for a whole (object × connection) relevance pass. Captured lazily by
+        /// the ref-taking IsRelevant overload on the first connection that needs the cull test: the cull test is the only
+        /// consumer of the pose, so only the position is carried (the message paths keep reading the full seven values through
+        /// GetSpawnTransform).
+        /// </summary>
+        private struct SpawnPose
+        {
+            public bool Captured;      // false = provider not read yet for this pass
+            public bool HasTransform;  // false = no IUniNetSpawnTransform — the cull test cannot run (fail-open, as before)
+            public float Px, Py, Pz;
+
+            public static void Capture(ServerObjectEntry entry, ref SpawnPose pose)
+            {
+                pose.Captured = true;
+                pose.Px = pose.Py = pose.Pz = 0f;
+                pose.HasTransform = false;
+                if (entry.Instance is IUniNetSpawnTransform provider)
+                {
+                    provider.GetSpawnTransform(out pose.Px, out pose.Py, out pose.Pz, out _, out _, out _, out _);
+                    pose.HasTransform = true;
+                }
+            }
+        }
+
+        /// <summary>One delta candidate — EnqueuedAt anchors starvation; RelevantMask and SortScore are tick-local (the low 64 bits of visibility and the effective priority), Recipients survives deferral.</summary>
         private sealed class DeferredDelta
         {
             public ulong NetId;
@@ -2581,6 +2651,7 @@ namespace UniNet.Core.Hosting
             public long[] Recipients;   // shared sorted connIds from the enqueue tick, never later connection indexes
             public ulong[] RelevantOverflow;   // pooled words above the inline 64 bits; owned by this candidate
             public long Seq;
+            public double SortScore;   // tick-local effective priority stamped before the sort (R1-F12)
             public bool ForceReliable;   // dormancy flush + quiescence resend — must not ride the lossy stream
 
             public bool IsRecipientIndex(int index)
@@ -2695,9 +2766,19 @@ namespace UniNet.Core.Hosting
             }
         }
 
-        /// <summary>Assembles the spawn message for a receiver — [7 transform values][sub count][per-sub typeKey + full state] (sub slots implied by order).</summary>
-        private static void SendSpawnState(IUniNetSystemChannel channel, ulong netId, ServerObjectEntry entry,
-            float px, float py, float pz, float qx, float qy, float qz, float qw, bool isOwner)
+        /// <summary>
+        /// R1-F11 — one encoded spawn payload variant (per-sub typeKeys + full states). Only isOwner varies between recipients, so a
+        /// broadcast encodes at most two variants instead of re-running every sub serializer once per recipient; the wire bytes
+        /// are unchanged (the channel copies the values into the message synchronously and never retains these arrays).
+        /// </summary>
+        private sealed class SpawnPayload
+        {
+            public ulong[] TypeKeys;
+            public byte[][] States;
+        }
+
+        /// <summary>Encodes one isOwner variant of the per-sub spawn state — the same bytes SendSpawnState has always produced.</summary>
+        private static SpawnPayload EncodeSpawnState(ServerObjectEntry entry, bool isOwner)
         {
             var typeKeys = new ulong[entry.Subs.Length];
             var states = new byte[entry.Subs.Length][];
@@ -2708,7 +2789,15 @@ namespace UniNet.Core.Hosting
                     ? TryWriteFull(entry.Subs[i].Replication, entry.Subs[i].Instance, isOwner)
                     : Array.Empty<byte>();
             }
-            channel.SendSpawn(netId, px, py, pz, qx, qy, qz, qw, entry.PrefabId, (byte)entry.Subs.Length, typeKeys, states);
+            return new SpawnPayload { TypeKeys = typeKeys, States = states };
+        }
+
+        /// <summary>Assembles the spawn message for ONE receiver — [7 transform values][sub count][per-sub typeKey + full state] (sub slots implied by order).</summary>
+        private static void SendSpawnState(IUniNetSystemChannel channel, ulong netId, ServerObjectEntry entry,
+            float px, float py, float pz, float qx, float qy, float qz, float qw, bool isOwner)
+        {
+            var payload = EncodeSpawnState(entry, isOwner);
+            channel.SendSpawn(netId, px, py, pz, qx, qy, qz, qw, entry.PrefabId, (byte)entry.Subs.Length, payload.TypeKeys, payload.States);
         }
 
         private static void GetSpawnTransform(ServerObjectEntry entry,
