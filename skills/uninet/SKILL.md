@@ -209,6 +209,10 @@ server.SetOwner(item.NetId, pickerConnId);                        // explicit ow
 server.SetPlayerObject(connId, avatar.NetId);                    // declare the connection's avatar (ADR-0031) — auto-cleared on detach (readable inside the disconnect handler)
 UniNetManager.DestroyObjectsOwnedBy(connId);                    // departure cleanup — network destroy + local GO destroy of the leaver's dynamic objects (Core server.DestroyObjectsOwnedBy is network-only)
 server.ServerRpcRateLimitPerSecond = 120;                          // per-connection flood guard (ADR-0032) — default 256, 0 = unlimited; drops counted in RateLimitedServerRpcDrops
+// Oversized/malformed ServerRpc payloads never reach the handler: the generated dispatch checks
+// MaxServerRpcPayloadBytes BEFORE parsing and drops the frame quietly (OversizedServerRpcDrops /
+// GetOversizedServerRpcDrops(connId)); a payload that fails to parse counts in MalformedServerRpcDrops and
+// logs at most once per (sender, cause) plus once per 5 s globally — never a per-packet stack trace.
 server.SystemWireRateLimitPerSecond = 32;                          // handshake-wire guard (default 32/s, 0 = unlimited) — wires 7/8/10/12/15 bypass the approval gate, so they carry their own per-connection cap; drops counted in SystemWireDrops
 server.SessionGraceSeconds = 10;  // reconnect grace (ADR-0034) — preserve ownership for 10 s; 0 = off
 // The session token behind it (ADR-0041) is a 256-bit random opaque string issued in the Welcome and carried by

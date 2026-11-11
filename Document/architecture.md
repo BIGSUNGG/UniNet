@@ -55,6 +55,15 @@
 - **RPC 매핑** — 사용법 partial 메서드 → 생성 코드가 DRPC 허브 프로시저로 변환. 전달 모드는 `Delivery`(ReliableOrdered·Unreliable) → `RpcDeliveryMode` 매핑.
 - **직렬화** — 모든 와이어 포맷은 MessageProtocol 런타임 프리미티브(`MessageBufferWriter/Reader`)로 생성 코드가 직접 방출 (`[netId][인자/델타]`).
 
+## 리플리케이션 틱 스크래치 소유 계약 (2026-11-11)
+
+`NetworkServer.TickReplication`은 프레임마다 재사용하는 스크래치(가시성 셀, 관련성 overflow 아레나, 후보 목록)를 소유한다. 불변식:
+
+- **틱은 비재진입**이다. 훅(`IsNetworkRelevant`)·핸들러 콜백에서 `TickReplication`을 다시 호출하면 바깥 틱의 스크래치가 덮여 다른 연결의 수신자 집합을 읽을 수 있다(무예외 오전달). 현재는 문서 계약이며, 재진입 가드는 후속 항목이다.
+- **아레나는 대여 대상이 아니다.** 틱 아레나 워드는 그 틱 동안만 유효하고 반환(Return)하지 않는다. 큐에 남는 후보만 전용 풀 복사본을 1회 대여하고 해제 시 1회 반환한다(`RelevantOverflow` 소유권).
+- **가시성 셀은 연결당 틱 1회 해석**한다. 패스 중 `SetViewerPosition` 갱신은 다음 틱에 반영된다(판정 결과 자체는 불변).
+- 신규 후보 캡처는 **후보가 되는 시점**에만 일어나 아레나 고수위가 후보 수에 비례한다.
+
 ## 의존성 규칙
 
 1. 게임 코드는 **UniNet API만** 사용한다. UniNet 공개 API는 DRPC·MessageProtocol 타입을 요구하지 않는다 — 보안(연결 키·DTLS)·속도(전달 모드) 설정은 `UniNetEndpointOptions`처럼 UniNet 타입으로 래핑해 제공한다. (ADR-0008) 단 **커스텀 직렬화기는 예외**다: `[NetSerialize]` 타입의 정적 `Write/Read`(이동 시뮬레이션의 입력/상태 serializer 포함)는 MP의 `MessageBufferWriter/Reader`를 직접 사용해 작성한다(ADR-0020 — 유니넷 단독 구현). Unity 어셈블리는 동봉 DLL(`Package/Runtime/Dependencies`)을 asmdef `precompiledReferences`가 아닌 **자동 참조**로 사용하므로(`overrideReferences: false`), 게임 어셈블리도 이 타입들을 그대로 볼 수 있다. (R1-F20)
