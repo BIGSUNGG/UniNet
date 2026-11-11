@@ -521,7 +521,7 @@ namespace UniNet.Unity
         /// </summary>
         private void WatchServerOwnership()
         {
-            long owner = UniNetEnvironment.Server?.GetOwner(NetId) ?? 0;
+            long owner = UniNetEnvironment.Server?.GetOwnerNoLock(NetId) ?? 0;   // main thread — no registry-gate contention with the dispatch thread
             if (owner == _watchedOwner) return;
             long prev = _watchedOwner;
             _watchedOwner = owner;

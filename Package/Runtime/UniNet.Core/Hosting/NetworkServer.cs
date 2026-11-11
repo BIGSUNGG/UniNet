@@ -685,6 +685,18 @@ namespace UniNet.Core.Hosting
             lock (_gate) return _objects.TryGetValue(netId, out var e) ? e.OwnerConnId : 0;
         }
 
+        /// <summary>
+        /// Owner lookup for MAIN-THREAD callers that run every frame (NetworkTransform's ownership watch): same result as
+        /// <see cref="GetOwner"/> without acquiring the registry gate, which the replication tick and the dispatch thread
+        /// contend for. Safe under the "registration/destruction happen on the main thread" contract — the same one
+        /// <see cref="TryGetEntryNoLock"/> relies on (R2-F06/R20). Public because UniNet.Core grants InternalsVisibleTo to
+        /// the test assemblies only; call it from the main thread (Unity layer does), not from network threads.
+        /// </summary>
+        public long GetOwnerNoLock(ulong netId)
+        {
+            return _objects.TryGetValue(netId, out var e) ? e.OwnerConnId : 0;
+        }
+
         // Rejection-log throttling (ADR-0016) — process-wide, deliberately static (the generated dispatch is static). One
         // SEPARATE sender set per signal (ownership/gate rejections, rate-limit drops, malformed ServerRpc drops) so a flood of
         // one kind cannot silence the log of another. All are bounded: connIds are monotonically increasing per server, so an
