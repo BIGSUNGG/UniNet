@@ -220,6 +220,16 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 
 **라운드 8 후 상태:** 보안·구조 CLEAN, 속도 지적 1건 수정 완료(EditMode 388/389 유지).
 
+### 라운드 9 (2026-11-11)
+
+| 관점 | 판정 | 신규·처리 |
+| --- | --- | --- |
+| 보안 | 실질 1 | **수정**: wire 7 버전 불일치 경고가 무제한·미살균(원격 문자열 보간) → 전용 스로틀 + `SanitizeLogText` |
+| 속도 | **CLEAN** | 0 |
+| 구조 | 실질 1(MAJOR) | **수정**: SKILL 설치 핀 `#v0.23.0` ↔ 0.25.0 계약 드리프트 → `#v0.24.0` + 미태깅 명시 |
+
+라운드 9 후 상태: 두 지적 수정 완료, 생성기 **68/68**, EditMode **388/389**(기존 `[Ignore]` 1).
+
 ## 2. FIX
 
 - [ ] **F-D02** — (사전 승인 D02) `NetworkServer.AllClientsSceneLoaded`를 다른 수명주기 이벤트와 같은 구독자별 예외 격리·로그 계약으로 통일한다. 첫 구독자가 throw해도 뒤 구독자를 실행하고, `CheckSceneGate`가 finally에서 실행될 때 기존 `RunPostSceneReady`/`ClientConnected` 예외를 가리지 않게 한다. 호출자에게 전파되는 예외 의미의 변화는 feature·README·SKILL에 문서화한다.

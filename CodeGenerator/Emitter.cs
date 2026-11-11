@@ -688,7 +688,11 @@ namespace UniNet.CodeGenerator
             sb.AppendLine($"                    return global::System.Threading.Tasks.Task.FromResult({Empty});");
             sb.AppendLine("                }");
             sb.AppendLine("                if (server != null && !server.OnClientVersionDeclared(senderConnId, version, credential))");
-            sb.AppendLine("                    UnityEngine.Debug.LogWarning($\"[UniNet] 프로토콜 버전 불일치 — 거부: connId={senderConnId} client={version} server={server.ExpectedProtocolVersion} (ADR-0028)\");");
+            sb.AppendLine("                if (global::UniNet.Core.Hosting.NetworkServer.ShouldLogVersionMismatch(senderConnId))   // own throttle: first per sender + one per 5 s");
+            sb.AppendLine("                {");
+            sb.AppendLine("                    string __safeVersion = global::UniNet.Core.Hosting.NetworkServer.SanitizeLogText(version, 64);   // client-supplied: sanitize + cap before it reaches the log");
+            sb.AppendLine("                    UnityEngine.Debug.LogWarning($\"[UniNet] 프로토콜 버전 불일치 — 거부: connId={senderConnId} client={__safeVersion} server={server.ExpectedProtocolVersion} (ADR-0028)\");");
+            sb.AppendLine("                }");
             sb.AppendLine($"            return global::System.Threading.Tasks.Task.FromResult({Empty});");
             sb.AppendLine("            }");
             sb.AppendLine("            catch (global::System.Exception)   // malformed/short payload — quiet drop: pre-auth path, an unlimited remote-triggered stack-trace log would be a free console-flooding lever");

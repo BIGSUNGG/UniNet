@@ -725,6 +725,33 @@ namespace UniNet.Core.Hosting
         /// ServerRpc) and none of them can silence another — the audit history: a shared set made one kind of attack hide
         /// the other's log.
         /// </summary>
+        private static readonly HashSet<long> _versionMismatchLoggedConns = new();
+        private static long _lastVersionMismatchLogTicks;
+
+        /// <summary>
+        /// Whether the protocol version-mismatch warning should be logged for this sender right now — first per sender plus
+        /// one per 5 s globally, on its OWN sender set and window (R4/5 audit): a peer that re-declares a mismatching version
+        /// used to emit one line per declaration and could spend the handshake wire budget on console output.
+        /// </summary>
+        public static bool ShouldLogVersionMismatch(long connId)
+            => ShouldLog(_versionMismatchLoggedConns, ref _lastVersionMismatchLogTicks, connId);
+
+        /// <summary>
+        /// Sanitized, length-capped form of a client-supplied string for log output — control and format characters are
+        /// replaced so a remote peer cannot forge log lines (newline/terminal escape) or flood a line with 4 KB of text.
+        /// </summary>
+        public static string SanitizeLogText(string? value, int maxLength)
+        {
+            if (string.IsNullOrEmpty(value) || maxLength <= 0) return string.Empty;
+            var sb = new System.Text.StringBuilder(System.Math.Min(value!.Length, maxLength));
+            for (int i = 0; i < value.Length && sb.Length < maxLength; i++)
+            {
+                char c = value[i];
+                sb.Append(char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format ? '?' : c);
+            }
+            return sb.ToString();
+        }
+
         private static bool ShouldLog<TKey>(HashSet<TKey> logged, ref long lastLogTicks, TKey key) where TKey : notnull
         {
             lock (_rejectionGate)
@@ -763,6 +790,8 @@ namespace UniNet.Core.Hosting
             {
                 _ownershipRejectionLoggedConns.Clear();
                 _rateLimitLoggedConns.Clear();
+            _versionMismatchLoggedConns.Clear();
+            _lastVersionMismatchLogTicks = 0;
                 _malformedServerRpcLoggedSenders.Clear();
                 _lastRejectionLogTicks = 0;
                 _lastRateLimitLogTicks = 0;
