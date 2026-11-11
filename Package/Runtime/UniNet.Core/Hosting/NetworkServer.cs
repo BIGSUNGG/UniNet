@@ -1812,14 +1812,6 @@ namespace UniNet.Core.Hosting
             }
         }
 
-        /// <summary>
-        /// REC-001 test observer — number of retained closed-session tombstones (bounded by one grace window). Internal: UniNet.Core
-        /// grants InternalsVisibleTo to the test assemblies (AssemblyInfo.cs), so this adds no public surface.
-        /// </summary>
-        internal int ClosedResumeTokenCount
-        {
-            get { lock (_gate) return _closedResumeTokens.Count; }
-        }
 
         /// <summary>Whether a connId is held by an active grace session (ADR-0034 — ReassignOwnership skips these).</summary>
         private bool IsInGraceSession(long connId)
@@ -2435,8 +2427,8 @@ namespace UniNet.Core.Hosting
                     item.ReleaseRecipients();
                     if (forceThrough && spent > 0) _deferredForcedSends++;   // count actual forced deliveries, not zero-recipient attempts
                     budgetLeft = Math.Max(0, budgetLeft - spent);
-                    if (_typeBudgetLeft.ContainsKey(item.SenderType))
-                        _typeBudgetLeft[item.SenderType] = Math.Max(0, _typeBudgetLeft[item.SenderType] - spent);
+                    if (_typeBudgetLeft.TryGetValue(item.SenderType, out int typeRemaining))   // one probe + one write instead of ContainsKey + two indexers
+                        _typeBudgetLeft[item.SenderType] = Math.Max(0, typeRemaining - spent);
                 }
 
                 // Tail flush — at most two batch messages per connection this tick (one reliable, one unreliable)
