@@ -83,9 +83,11 @@ goal `20261110140734-b58vqh`의 원장이다. 보안·속도·구조(확장성·
 | 묶음 | 범위 | 상태 | 증거 |
 | --- | --- | --- | --- |
 | S | R1-F01~F08, R1-F24 | **완료 · 커밋됨** (`bfd324e`, 단언 보강 `cf4a429`) | 생성기 59/59 ×2경로(`Builds/gen-tests-r1s3.log`), EditMode 356/355/0/1(`Builds/tests-editmode-r1s2.xml`), PlayMode 52/52 ×2(`Builds/gates-pm5.status`·`Builds/gates-pm6.status`), 2proc CLIENT/SERVER EXIT=0·score=89 |
-| P | R1-F09~F15 | 미착수 | — |
+| P | R1-F09~F15 | **P1(F09·F13·F14) 구현 완료·게이트 재확인 중**, F10·F11·F12·F15 미착수 | `Builds/gen-tests-p1c.log`, `Builds/tests-editmode-p1b.xml` |
 | T | R1-F16~F21 | 미착수 | — |
 | D | R1-F22~F23 | 미착수(보안 파괴 변경 — 기본값 의미 변경은 원장 정책상 허용 범위) | — |
+
+**P1 묶음(R1-F09·F13·F14) — 구현 완료, PlayMode 게이트 재확인 중(미커밋):** writer 풀 반납 22곳(`try/finally`), wire-13 배치 수신을 `(offset,length)` 슬라이스 struct 1배열로 재작성(엔트리별 `ReadBytes().ToArray()` 제거 — 상류 소스로 확인: `DS_MessageProtocol/Source/MessageProtocol.Core/Serialize/MessageBufferReader.cs:137` `public ReadOnlySpan<byte> ReadBytes(int length)` = 복사 없는 뷰, `MessageBufferWriter.cs:354` `Dispose()`가 `ArrayPool<byte>.Shared.Return`), 위조 `count` 선검사(상수 `__UniNetBatchEntryMinBytes`). 증거: 생성기 61/61 ×2경로(`Builds/gen-tests-p1c.log`), EditMode 357/356/0/1(`Builds/tests-editmode-p1b.xml`), 2proc EXIT 0 ×2·score=89. **PlayMode 변동성 관측:** p1 52/52 → p1b 1실패(`ConnectionApprovalPlayTests` 승인 대기 5s 초과) → p1c 52/52 → p1d 4실패(전부 `대기 시간 초과`, 실행 125s로 평소 2.5배). 로그에 `address already in use` 0건, `ArrayPool`/`InvalidDataException` 신호 0건, 새 드롭 카운터의 핸드셰이크 트래픽 드롭 흔적 없음(관측된 것은 기대된 버전 불일치 1건·레이트리밋 드롭 1건). 같은 머신에서 다른 Unity 에디터(ck-darkness, 6000.3.14f1)가 동시 실행 중이었다 — 실세션 테스트의 고정 대기(5s)가 부하에 취약한 것이 유력하나 **아직 확정 아님**. 다음 조치: 조용한 머신에서 PlayMode 2연속 클린 확인 후 커밋, 계속 재현되면 P1을 되돌려(S만 유지) 5회 비교로 인과 확정.
 
 **S 묶음 diff 리뷰(3회, 지적 전부 반영):** 1차 [반드시]0·[권장]5 → 5건 수정(버전 0.25.0/0.3.1 정합, 조용 드롭 카운터 테스트 추가, 문서 범위 한정, `IsReserved` 노출로 상수 드리프트 제거, TearDown 정적 상태 복원) → 2차 [권장]3 → 3건 수정(README 문구 한정, changelog 5종→6종·58→59, 생성기 분기 순서 단언 추가) → 3차 [권장]1(`unapprovedAt < boundAt` 누락) → `cf4a429`로 반영, 게이트 재실행 59/59. 리뷰 3회 예산 소진 후 마지막 1항은 리뷰어가 직접 제시한 수정안을 그대로 적용했다.
 
