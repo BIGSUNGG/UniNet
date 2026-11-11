@@ -200,14 +200,14 @@ namespace UniNet.Core.Hosting
 
         // R3-F08 — whether a UniNetEndpointOptions set was ever applied to this instance, and a one-shot latch for the
         // "game data is flowing without options" warning. Both are per-instance (no static state to leak across suites).
-        private volatile bool _optionsApplied;
-        private int _optionsUnappliedWarned;
+        
+        
 
         /// <summary>
         /// R3-F08/R3-F09 (audit) — applies a whole <see cref="UniNetEndpointOptions"/> set to this runtime. This is the ONE
         /// option→runtime mapping and the dependency points this way only (server → options): the DTO no longer has to reach
         /// into a server to publish its own state, and every runtime field the option set carries is applied HERE — a new option
-        /// needs a branch here and nowhere else. <see cref="UniNetEndpointOptions.ApplyTo"/> is a thin delegate to this method
+        /// needs a branch here and nowhere else. <see cref="NetworkServer.ApplyOptions"/> is a thin delegate to this method
         /// (kept for existing callers); <c>UniNetManager</c> calls it directly.
         /// <see cref="UniNetEndpointOptions.MaxConnections"/> is deliberately absent: the transport enforces it, and it receives
         /// it through <see cref="UniNetEndpointOptions.ToRpcEndpointOptions"/>. Applying a set also settles the
@@ -221,24 +221,8 @@ namespace UniNet.Core.Hosting
             ConnectionApprover = options.ConnectionApprover;   // CON-002 — game approval gate (null = CON-001 behavior)
             ServerRpcRateLimitPerSecond = options.ServerRpcRateLimitPerSecond;   // ADR-0032 / S1 — option default and runtime default agree (256)
             MaxServerRpcPayloadBytes = options.MaxServerRpcPayloadBytes;   // S1 — pre-parse game ServerRpc payload bound
-            _optionsApplied = true;
         }
 
-        /// <summary>
-        /// R3-F08 (audit) — the explicit signal for an otherwise silent path: a server that never had <see cref="ApplyOptions"/>
-        /// called still runs on its own (secure) defaults, but it silently drops everything the option set carries — the game
-        /// approval callback, the declare timeout, the expected protocol version, and both game ServerRpc bounds. That is
-        /// invisible at runtime, so the FIRST accepted version declaration — the moment game data starts flowing — reports it once
-        /// through <see cref="UniNetEnvironment.LogWarning"/> (the engine sink; Core stays engine-free). One shot per instance: the
-        /// wire-7 handler is a per-packet path and must never become a log lever.
-        /// </summary>
-        private void WarnIfOptionsNeverApplied()
-        {
-            if (_optionsApplied) return;
-            if (System.Threading.Interlocked.Exchange(ref _optionsUnappliedWarned, 1) != 0) return;   // already reported
-            UniNetEnvironment.LogWarning(
-                "[UniNet] 서버가 UniNetEndpointOptions를 적용받지 않은 채 게임 데이터를 받기 시작했습니다 — ConnectionApprover·VersionDeclareTimeoutMs·ExpectedProtocolVersion·ServerRpcRateLimitPerSecond·MaxServerRpcPayloadBytes가 모두 런타임 기본값입니다. 서버 시작 시 server.ApplyOptions(options)(Unity 진입점은 UniNetManager.ServerAsync)를 호출하세요.");
-        }
 
         /// <summary>Server-side UniNet traffic counters (ADR-0029) — payload bytes/packets sent by this server. Per-connection view: <see cref="ServerConnection.RttMs"/>.</summary>
         public UniNetTrafficCounters TrafficStats { get; } = new();
@@ -292,7 +276,7 @@ namespace UniNet.Core.Hosting
         /// server accepted an unbounded ServerRpc flood. The value matches
         /// <see cref="UniNetEndpointOptions.ServerRpcRateLimitPerSecond" /> (R2-F01: both initializers read the ONE
         /// <see cref="UniNetEndpointOptions.DefaultServerRpcRateLimitPerSecond"/> constant, so they cannot drift) and is applied
-        /// by <see cref="UniNetEndpointOptions.ApplyTo"/> from the resolved endpoint options, so an option-less start is rate
+        /// by <see cref="NetworkServer.ApplyOptions"/> from the resolved endpoint options, so an option-less start is rate
         /// limited too. Enforced in the generated dispatch before the handler runs; over-limit calls are dropped (empty
         /// response) and counted (<see cref="RateLimitedServerRpcDrops"/>). A generous normal-gameplay ceiling keeps floods
         /// (macros/cheats) out.
@@ -305,7 +289,7 @@ namespace UniNet.Core.Hosting
         /// counted in <see cref="OversizedServerRpcDrops"/> / <see cref="GetOversizedServerRpcDrops"/>: the bound exists so
         /// one approved client cannot hand the receive path an arbitrarily large parse (the rate limit bounds the count, not
         /// the size, of the work). Set from UniNetEndpointOptions.MaxServerRpcPayloadBytes by
-        /// <see cref="UniNetEndpointOptions.ApplyTo"/>; both initializers read the ONE
+        /// <see cref="NetworkServer.ApplyOptions"/>; both initializers read the ONE
         /// <see cref="UniNetEndpointOptions.DefaultMaxServerRpcPayloadBytes"/> constant (R2-F01).
         /// </summary>
         public int MaxServerRpcPayloadBytes { get; set; } = UniNetEndpointOptions.DefaultMaxServerRpcPayloadBytes;
@@ -1208,7 +1192,7 @@ namespace UniNet.Core.Hosting
         /// <see cref="ConnectionApprover"/> — without the callback's approval (CON-001/CON-002: the total budget for the
         /// whole declaration+approval flow), in milliseconds. Default 10000; 0 disables the sweep (held connections stay —
         /// still no game data). Applies while version checking is active (non-empty ExpectedProtocolVersion) or an approver
-        /// is set. Set from UniNetEndpointOptions.VersionDeclareTimeoutMs by <see cref="UniNetEndpointOptions.ApplyTo"/>
+        /// is set. Set from UniNetEndpointOptions.VersionDeclareTimeoutMs by <see cref="NetworkServer.ApplyOptions"/>
         /// (both initializers read the ONE <see cref="UniNetEndpointOptions.DefaultVersionDeclareTimeoutMs"/> constant, R2-F01).
         /// </summary>
         public int VersionDeclareTimeoutMs { get; set; } = UniNetEndpointOptions.DefaultVersionDeclareTimeoutMs;

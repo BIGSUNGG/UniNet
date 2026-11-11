@@ -39,7 +39,7 @@ namespace UniNet.Tests
         [Test]
         public void 코어_직접_호스트도_옵션을_런타임에_적용한다()
         {
-            // R2-F01 (commercial audit) — the option→runtime mapping now lives in Core (UniNetEndpointOptions.ApplyTo), so an
+            // R2-F01 (commercial audit) — the option→runtime mapping now lives in Core (NetworkServer.ApplyOptions), so an
             // engine-less host applies the SAME contract without going through UniNetManager/UniNet.Unity. Before R2-F01 this
             // mapping sat in the Unity assembly, so a Core-only host silently lost the approver, the declare timeout, and both
             // runtime bounds (the whole point of the finding). Asserted here on Core types only.
@@ -52,7 +52,7 @@ namespace UniNet.Tests
                 MaxServerRpcPayloadBytes = 4096,
             };
             var server = new NetworkServer();
-            options.ApplyTo(server);   // Core 전용 호출 경로 — Unity 타입이 개입하지 않는다
+            server.ApplyOptions(options);   // Core 전용 호출 경로 — Unity 타입이 개입하지 않는다
 
             Assert.AreSame(approver, server.ConnectionApprover, "승인 콜백이 서버 런타임에 적용된다");
             Assert.AreEqual(4321, server.VersionDeclareTimeoutMs, "선언 타임아웃이 적용된다");
@@ -63,7 +63,7 @@ namespace UniNet.Tests
             // 기본값도 Core가 소유한다 — 옵션 없는 호스트의 런타임 값이 안전 기본값과 일치해야 한다(중복 상수 없이 한 곳에서).
             var defaults = UniNetEndpointOptions.CreateSecureDefaults();
             var bare = new NetworkServer();
-            defaults.ApplyTo(bare);
+            bare.ApplyOptions(defaults);
             Assert.AreEqual(256, defaults.MaxConnections, "연결 상한 기본값 256");
             Assert.AreEqual(256, defaults.ToRpcEndpointOptions().MaxConnections, "전송 계층에도 256");
             Assert.AreEqual(256, bare.ServerRpcRateLimitPerSecond, "옵션 기본값이 런타임 기본값과 같다");

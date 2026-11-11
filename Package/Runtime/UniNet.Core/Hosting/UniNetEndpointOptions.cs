@@ -12,7 +12,7 @@ namespace UniNet.Core.Hosting
     /// game ServerRpc payload bound (65536 bytes) are all active when the caller sets nothing. Every bound keeps 0 as the
     /// explicit escape hatch (unlimited), so the previous fully-open behavior stays reachable in one assignment.
     /// Server-side settings reach the runtime through <see cref="NetworkServer.ApplyOptions"/> (R2-F01/R3-F09) — the single
-    /// option→runtime mapping, available to engine-less Core hosts too (<see cref="ApplyTo"/> is a thin delegate kept for
+    /// option→runtime mapping, available to engine-less Core hosts too (<see cref="NetworkServer.ApplyOptions"/> is a thin delegate kept for
     /// existing callers); <see cref="CreateSecureDefaults"/> is the null-option fallback.
     /// </summary>
     public sealed class UniNetEndpointOptions
@@ -134,22 +134,6 @@ namespace UniNet.Core.Hosting
         /// </summary>
         public static UniNetEndpointOptions CreateSecureDefaults() => new();
 
-        /// <summary>
-        /// R2-F01 (audit) / R3-F09 — pushes these options onto a server runtime. The mapping itself now lives on the SERVER
-        /// (<see cref="NetworkServer.ApplyOptions"/>) so the dependency points one way only (server → options): the option DTO no
-        /// longer reaches into a server's state, and a new server option needs a branch in ONE place. This method stays as a thin
-        /// delegate for existing callers (<c>UniNetManager</c> calls the server method directly).
-        /// The mapping lives in Core because both types are Core types: previously it sat in <c>UniNet.Unity</c> (UniNetManager),
-        /// which meant a Core host never received the approver, the declare timeout, the rate limit, or the payload bounds, and
-        /// every new server option forced an edit in the Unity assembly.
-        /// <see cref="MaxConnections"/> is deliberately absent: it is enforced by the transport, which receives it through
-        /// <see cref="ToRpcEndpointOptions"/>.
-        /// </summary>
-        public void ApplyTo(NetworkServer server)
-        {
-            if (server == null) throw new ArgumentNullException(nameof(server));
-            server.ApplyOptions(this);   // R3-F09 — the server owns the option→runtime mapping
-        }
 
         /// <summary>Converts these options to DRPC endpoint options.</summary>
         public RpcEndpointOptions ToRpcEndpointOptions() => new()
