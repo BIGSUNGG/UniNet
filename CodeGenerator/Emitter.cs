@@ -349,20 +349,25 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("                            UnityEngine.Debug.LogWarning($\"[UniNet] ServerRpc 드롭 — 레이트리밋 초과: connId={UniNetConnId}\");");
             sb.AppendLine("                        return global::System.Threading.Tasks.Task.FromResult(global::System.Array.Empty<byte>());   // dropped - empty response (one-way calls discard it anyway)");
             sb.AppendLine("                    }");
+            sb.AppendLine("                    if (__srv != null && __srv.MaxServerRpcPayloadBytes > 0 && data.Length > __srv.MaxServerRpcPayloadBytes)   // S1 (R1-F22) - payload bound checked BEFORE parsing: an oversized game ServerRpc never reaches the reader");
+            sb.AppendLine("                    {");
+            sb.AppendLine("                        __srv.ReportOversizedServerRpc(UniNetConnId);   // quiet drop - the counters are the ONLY observable (OversizedServerRpcDrops / GetOversizedServerRpcDrops)");
+            sb.AppendLine("                        return global::System.Threading.Tasks.Task.FromResult(global::System.Array.Empty<byte>());");
+            sb.AppendLine("                    }");
             sb.AppendLine("                    return kv.Value.Handler(UniNetConnId, data);   // per-connection hub - injects the sender's connId");
             sb.AppendLine("                });");
             sb.AppendLine("                MethodDeliveryModes[kv.Key] = kv.Value.Mode;");
             sb.AppendLine("            }");
-            sb.AppendLine("            MethodCallActions.Add(7, data => __VersionDeclaration_Requested(UniNetConnId, data));   // ADR-0028 — client protocol version declaration");
-            sb.AppendLine("            MethodDeliveryModes[7] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
-            sb.AppendLine("            MethodCallActions.Add(8, data => __Ping_Requested(UniNetConnId, data));   // ADR-0029 — client RTT probe echo");
-            sb.AppendLine("            MethodDeliveryModes[8] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
-            sb.AppendLine("            MethodCallActions.Add(10, data => __ResumeRequest_Requested(UniNetConnId, data));   // ADR-0034 — grace-session resume");
-            sb.AppendLine("            MethodDeliveryModes[10] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
-            sb.AppendLine("            MethodCallActions.Add(12, data => __SceneLoaded_Requested(UniNetConnId, data));   // ADR-0035 — client scene-loaded report");
-            sb.AppendLine("            MethodDeliveryModes[12] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
-            sb.AppendLine("            MethodCallActions.Add(15, data => __IntentionalLeave_Requested(UniNetConnId, data));   // REC-002 — client voluntary-leave notice");
-            sb.AppendLine("            MethodDeliveryModes[15] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.VersionDeclaration, data => __VersionDeclaration_Requested(UniNetConnId, data));   // ADR-0028 — client protocol version declaration");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.VersionDeclaration] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.RttPing, data => __Ping_Requested(UniNetConnId, data));   // ADR-0029 — client RTT probe echo");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.RttPing] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.ResumeRequest, data => __ResumeRequest_Requested(UniNetConnId, data));   // ADR-0034 — grace-session resume");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.ResumeRequest] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.SceneLoaded, data => __SceneLoaded_Requested(UniNetConnId, data));   // ADR-0035 — client scene-loaded report");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.SceneLoaded] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.IntentionalLeave, data => __IntentionalLeave_Requested(UniNetConnId, data));   // REC-002 — client voluntary-leave notice");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.IntentionalLeave] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine("        /// <summary>ID the server assigned to this connection (set on AttachConnection) — identifies ServerRpc senders.</summary>");
@@ -388,7 +393,7 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("            }");
             sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p1.Length);   // ADR-0029");
-            sb.AppendLine("            FireAndForget(SendRPC(1, p1, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
+            sb.AppendLine("            FireAndForget(SendRPC(global::UniNet.Core.Hosting.UniNetWireIds.Welcome, p1, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine("        public void SendOwnerUpdate(ulong netId, long ownerConnId)");
@@ -403,7 +408,7 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("            }");
             sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p2.Length);   // ADR-0029");
-            sb.AppendLine("            FireAndForget(SendRPC(2, p2, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
+            sb.AppendLine("            FireAndForget(SendRPC(global::UniNet.Core.Hosting.UniNetWireIds.OwnerUpdate, p2, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine("        public void SendReplicate(ulong netId, byte subId, int methodId, byte[] payload)");
@@ -425,7 +430,7 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("        public void SendReplicateBatch(byte[] blob, global::DRPC.RpcDeliveryMode mode)");
             sb.AppendLine("        {");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(blob.Length);   // ADR-0029 — one counted message per batch");
-            sb.AppendLine("            FireAndForget(SendRPC(13, blob, mode));   // wire 13 — batched replication (reliable + unreliable batches per tick)");
+            sb.AppendLine("            FireAndForget(SendRPC(global::UniNet.Core.Hosting.UniNetWireIds.ReplicateBatch, blob, mode));   // wire 13 — batched replication (reliable + unreliable batches per tick)");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine("        public void SendResumeResult(bool ok, byte result, double retryableRemainingMs)   // REC-001 — wire 14, implements IUniNetSystemChannel");
@@ -441,7 +446,7 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("            }");
             sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p14.Length);   // ADR-0029");
-            sb.AppendLine("            FireAndForget(SendRPC(14, p14, global::DRPC.RpcDeliveryMode.ReliableOrdered));   // wire 14 — resume result to THIS connection");
+            sb.AppendLine("            FireAndForget(SendRPC(global::UniNet.Core.Hosting.UniNetWireIds.ResumeResult, p14, global::DRPC.RpcDeliveryMode.ReliableOrdered));   // wire 14 — resume result to THIS connection");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine("        public void SendSpawn(ulong netId, float px, float py, float pz, float qx, float qy, float qz, float qw, ulong prefabId, byte subCount, ulong[] typeKeys, byte[][] states)");
@@ -465,7 +470,7 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("            }");
             sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p3.Length);   // ADR-0029");
-            sb.AppendLine("            FireAndForget(SendRPC(3, p3, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
+            sb.AppendLine("            FireAndForget(SendRPC(global::UniNet.Core.Hosting.UniNetWireIds.Spawn, p3, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine("        public void SendDestroy(ulong netId)");
@@ -479,7 +484,7 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("            }");
             sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p4.Length);   // ADR-0029");
-            sb.AppendLine("            FireAndForget(SendRPC(4, p4, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
+            sb.AppendLine("            FireAndForget(SendRPC(global::UniNet.Core.Hosting.UniNetWireIds.Destroy, p4, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine("        /// <summary>P4 time sync — periodically sends the server-authoritative time (UniNetTime domain, in seconds).</summary>");
@@ -494,7 +499,7 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("            }");
             sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p5.Length);   // ADR-0029");
-            sb.AppendLine("            FireAndForget(SendRPC(5, p5, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
+            sb.AppendLine("            FireAndForget(SendRPC(global::UniNet.Core.Hosting.UniNetWireIds.TimeSync, p5, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine("        /// <summary>Tells the client why the session is ending (ADR-0027) — SendAndFlush waits until the notice is on the wire, because SendAsync only queues and a queued notice dies with the closing transport.</summary>");
@@ -509,7 +514,7 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("            }");
             sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(payload.Length);   // ADR-0029");
-            sb.AppendLine("            return Session.SendAndFlushAsync(new global::DRPC.Shared.Message.ProcedureCallRequestMessage(0, 6, payload), global::DRPC.Shared.Network.RpcDeliveryMap.ToSendOptions(global::DRPC.RpcDeliveryMode.ReliableOrdered));");
+            sb.AppendLine("            return Session.SendAndFlushAsync(new global::DRPC.Shared.Message.ProcedureCallRequestMessage(0, global::UniNet.Core.Hosting.UniNetWireIds.DisconnectNotice, payload), global::DRPC.Shared.Network.RpcDeliveryMap.ToSendOptions(global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine("        public void UniNetSend(int methodId, byte[] payload, global::DRPC.RpcDeliveryMode mode)");
@@ -537,7 +542,7 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("            }");
             sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Server?.TrafficStats.OnSent(p11.Length);");
-            sb.AppendLine("            FireAndForget(SendRPC(11, p11, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
+            sb.AppendLine("            FireAndForget(SendRPC(global::UniNet.Core.Hosting.UniNetWireIds.LoadScene, p11, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine("        /// <summary>Wire message 12 (ADR-0035) — client reports the scene is loaded.</summary>");
@@ -634,7 +639,7 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("                }");
             sb.AppendLine("                finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine("                server?.TrafficStats.OnSent(p8.Length);   // ADR-0029");
-            sb.AppendLine("                FireAndForget(SendRPC(9, p8, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
+            sb.AppendLine("                FireAndForget(SendRPC(global::UniNet.Core.Hosting.UniNetWireIds.RttPong, p8, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine($"                return global::System.Threading.Tasks.Task.FromResult({Empty});");
             sb.AppendLine("            }");
             sb.AppendLine("            catch (global::System.Exception)   // malformed/short payload — quiet drop: pre-auth path, an unlimited remote-triggered stack-trace log would be a free console-flooding lever");
@@ -715,22 +720,22 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("        private const int __UniNetBatchEntryMinBytes = 17;   // R1-F13 — minimum wire-13 entry size; sync with FlushBatch's entry layout");
             sb.AppendLine("        public UniNetClientHub(global::System.Func<global::DRPC.Shared.Network.HubBase, global::Communication.Shared.Sessions.ISession> sessionFactory) : base(sessionFactory)");
             sb.AppendLine("        {");
-            sb.AppendLine("            MethodCallActions.Add(1, __Welcome_Requested);");
-            sb.AppendLine("            MethodDeliveryModes[1] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
-            sb.AppendLine("            MethodCallActions.Add(2, __OwnerUpdate_Requested);");
-            sb.AppendLine("            MethodDeliveryModes[2] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
-            sb.AppendLine("            MethodCallActions.Add(3, __Spawn_Requested);");
-            sb.AppendLine("            MethodDeliveryModes[3] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
-            sb.AppendLine("            MethodCallActions.Add(4, __Destroy_Requested);");
-            sb.AppendLine("            MethodDeliveryModes[4] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
-            sb.AppendLine("            MethodCallActions.Add(5, __TimeSync_Requested);");
-            sb.AppendLine("            MethodDeliveryModes[5] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
-            sb.AppendLine("            MethodCallActions.Add(6, __DisconnectNotice_Requested);");
-            sb.AppendLine("            MethodDeliveryModes[6] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
-            sb.AppendLine("            MethodCallActions.Add(9, __Pong_Requested);   // ADR-0029 — RTT probe echo (server-originated)");
-            sb.AppendLine("            MethodDeliveryModes[9] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
-            sb.AppendLine("            MethodCallActions.Add(11, __LoadScene_Requested);   // ADR-0035 — server scene transition");
-            sb.AppendLine("            MethodDeliveryModes[11] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.Welcome, __Welcome_Requested);");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.Welcome] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.OwnerUpdate, __OwnerUpdate_Requested);");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.OwnerUpdate] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.Spawn, __Spawn_Requested);");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.Spawn] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.Destroy, __Destroy_Requested);");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.Destroy] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.TimeSync, __TimeSync_Requested);");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.TimeSync] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.DisconnectNotice, __DisconnectNotice_Requested);");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.DisconnectNotice] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.RttPong, __Pong_Requested);   // ADR-0029 — RTT probe echo (server-originated)");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.RttPong] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
+            sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.LoadScene, __LoadScene_Requested);   // ADR-0035 — server scene transition");
+            sb.AppendLine("            MethodDeliveryModes[global::UniNet.Core.Hosting.UniNetWireIds.LoadScene] = global::DRPC.RpcDeliveryMode.ReliableOrdered;");
             sb.AppendLine($"            foreach (var kv in {Dispatch}.ClientHandlers())");
             sb.AppendLine("            {");
             sb.AppendLine("                MethodCallActions.Add(kv.Key, data =>");
@@ -758,7 +763,7 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("            }");
             sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Client?.TrafficStats.OnSent(p10.Length);");
-            sb.AppendLine("            FireAndForget(SendRPC(10, p10, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
+            sb.AppendLine("            FireAndForget(SendRPC(global::UniNet.Core.Hosting.UniNetWireIds.ResumeRequest, p10, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine("        /// <summary>Declares the local protocol version and game credential to the server (ADR-0028 + CON-002, wire 7) — sent on connect so the server can reject mismatched builds with a VersionMismatch kick and run its approval callback on the credential. Always writes BOTH strings (credential empty when unset); legacy servers stop reading after the version, so the extra tail is harmless to them.</summary>");
@@ -774,7 +779,7 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("            }");
             sb.AppendLine("            finally { w.Dispose(); }   // R1-F09 — pooled writer returned (ToArray already copied)");
             sb.AppendLine($"            {Env}.Client?.TrafficStats.OnSent(p7.Length);   // ADR-0029 — the declaration is a client send too");
-            sb.AppendLine("            FireAndForget(SendRPC(7, p7, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
+            sb.AppendLine("            FireAndForget(SendRPC(global::UniNet.Core.Hosting.UniNetWireIds.VersionDeclaration, p7, global::DRPC.RpcDeliveryMode.ReliableOrdered));");
             sb.AppendLine("        }");
             sb.AppendLine();
             sb.AppendLine($"        private static {TaskOfBytes} __Welcome_Requested(byte[] data)");
@@ -1138,9 +1143,9 @@ namespace UniNet.CodeGenerator
                 sb.AppendLine($"            global::UniNet.Core.Hosting.UniNetSpawnRegistry.Register(typeof({TypeDisplay2(m)}), global::UniNet.Core.Hosting.Fnv1a.Hash64(\"{m.FullName}\"));   // sub-slot verification key (ADR-0024 — prefab-identity spawning, no factory)");
             }
 
-            sb.AppendLine($"            {Dispatch}.RegisterClient(13, UniNetClientHub.__ReplicateBatch_Requested, global::DRPC.RpcDeliveryMode.ReliableOrdered);   // wire 13 — batched replication (idempotent across assemblies)");
+            sb.AppendLine($"            {Dispatch}.RegisterClient(global::UniNet.Core.Hosting.UniNetWireIds.ReplicateBatch, UniNetClientHub.__ReplicateBatch_Requested, global::DRPC.RpcDeliveryMode.ReliableOrdered);   // wire 13 — batched replication (idempotent across assemblies)");
 
-            sb.AppendLine($"            {Dispatch}.RegisterClient(14, UniNetClientHub.__ResumeResult_Requested, global::DRPC.RpcDeliveryMode.ReliableOrdered);   // REC-001 — wire 14, resume result (idempotent across assemblies)");
+            sb.AppendLine($"            {Dispatch}.RegisterClient(global::UniNet.Core.Hosting.UniNetWireIds.ResumeResult, UniNetClientHub.__ResumeResult_Requested, global::DRPC.RpcDeliveryMode.ReliableOrdered);   // REC-001 — wire 14, resume result (idempotent across assemblies)");
 
             sb.AppendLine("        }");
             sb.AppendLine("    }");
@@ -1198,11 +1203,25 @@ namespace UniNet.CodeGenerator
             sb.AppendLine($"                else {Env}.CountDroppedReplicateEntry();   // FR-06 — no live object at (netId, subId): observed (DroppedReplicateEntries), never a silent skip");
             sb.AppendLine($"                return global::System.Threading.Tasks.Task.FromResult({Empty});");
             sb.AppendLine("            }");
-            sb.AppendLine("            catch (global::System.Exception ex)   // malformed/short payload — isolated per connection");
-            sb.AppendLine("            {");
-            sb.AppendLine("                UnityEngine.Debug.LogException(ex);");
-            sb.AppendLine($"                return global::System.Threading.Tasks.Task.FromResult({Empty});");
-            sb.AppendLine("            }");
+            if (side == "Server")
+            {
+                // S2 (audit R1-F23) — malformed game ServerRpc: quiet drop. The old catch logged a full stack trace PER PACKET,
+                // which an approved-but-malicious client could drive at will; the counter is now the only observable (same
+                // contract the pre-auth system wires already follow).
+                sb.AppendLine("            catch (global::System.Exception)   // malformed/short payload — quiet drop (S2/R1-F23): an approved client could otherwise drive one stack trace per packet; MalformedServerRpcDrops is the only observable");
+                sb.AppendLine("            {");
+                sb.AppendLine($"                {envSlot}?.ReportMalformedServerRpc(senderConnId);");
+                sb.AppendLine($"                return global::System.Threading.Tasks.Task.FromResult({Empty});");
+                sb.AppendLine("            }");
+            }
+            else
+            {
+                sb.AppendLine("            catch (global::System.Exception ex)   // malformed/short payload — isolated per connection");
+                sb.AppendLine("            {");
+                sb.AppendLine("                UnityEngine.Debug.LogException(ex);");
+                sb.AppendLine($"                return global::System.Threading.Tasks.Task.FromResult({Empty});");
+                sb.AppendLine("            }");
+            }
             sb.AppendLine("        }");
             sb.AppendLine();
         }
