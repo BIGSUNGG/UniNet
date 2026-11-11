@@ -249,7 +249,12 @@ namespace UniNet.Core.Hosting
         private readonly List<string> _additiveScenes = new();   // ADR-0057 — COMPLETED additive scenes in load order (joiner replay + unload validation)
         private const int MaxPendingSceneDestroys = 4096;
 
-        /// <summary>Fires on the main thread when every live connection has reported the pending scene loaded (ADR-0035). Parameter: the scene identifier.</summary>
+        /// <summary>Fires on the main thread when every live connection has reported the pending scene loaded (ADR-0035). Parameter: the scene identifier.
+        /// Subscriber faults follow the same isolation contract as the other lifecycle events (ClientConnected/ClientDisconnected):
+        /// one throwing subscriber never silences the rest — but this event is raised from OnClientSceneLoaded's finally (and
+        /// from the detach cleanup), so the fault is LOGGED via UniNetEnvironment.LogFault instead of rethrown (F13): a rethrow
+        /// would replace the exception already unwinding from the scene-ready report.
+        /// </summary>
         public event Action<string>? AllClientsSceneLoaded;
 
         /// <summary>
@@ -1380,7 +1385,9 @@ namespace UniNet.Core.Hosting
             return conn != null && !conn.Disconnected && conn.VersionApproved && conn.PendingScenes.Count == 0;
         }
 
-        /// <summary>Fires AllClientsSceneLoaded when every live connection has drained its pending scenes (ADR-0035/0057, main thread).</summary>
+        /// <summary>Fires AllClientsSceneLoaded when every live connection has drained its pending scenes (ADR-0035/0057, main thread).
+        /// The pending scene is cleared BEFORE the raise, so the transition completes (and the gate state advances) whatever a
+        /// subscriber does; subscriber faults never escape this method — see <see cref="RaiseAllClientsSceneLoaded"/>.</summary>
         private void CheckSceneGate()
         {
             if (_pendingScene == null) return;
@@ -1400,7 +1407,7 @@ namespace UniNet.Core.Hosting
             }
             else
                 _additiveScenes.Remove(scene!);
-            AllClientsSceneLoaded?.Invoke(scene!);
+            RaiseAllClientsSceneLoaded(scene!);
         }
 
         /// <summary>Saves a grace session for a disconnecting connection (ADR-0034, main thread). An empty token (never issued —
@@ -2587,6 +2594,23 @@ namespace UniNet.Core.Hosting
         }
 
         /// <summary>
+        /// The one subscriber-isolation loop every lifecycle event raise goes through (the first exception never silences
+        /// the rest). Returns the LAST subscriber exception — null when nobody threw — so each raise chooses its own end
+        /// contract: <see cref="RaiseLifecycle"/> rethrows it, <see cref="RaiseAllClientsSceneLoaded"/> fault-logs it.
+        /// </summary>
+        private static Exception? IsolateSubscriberFaults<T>(Action<T>? handlers, T arg)
+        {
+            if (handlers == null) return null;
+            Exception? last = null;
+            foreach (Action<T> handler in handlers.GetInvocationList())
+            {
+                try { handler(arg); }
+                catch (Exception e) { last = e; }
+            }
+            return last;
+        }
+
+        /// <summary>
         /// Raises a lifecycle event — isolates subscribers (the first exception never silences the rest) and
         /// rethrows the last exception afterwards.
         /// The rethrown exception is logged by the main-pump guard (driver/generated code catch), and remaining
@@ -2594,14 +2618,22 @@ namespace UniNet.Core.Hosting
         /// </summary>
         private static void RaiseLifecycle(Action<long> handlers, long connId)
         {
-            if (handlers == null) return;
-            Exception last = null;
-            foreach (Action<long> handler in handlers.GetInvocationList())
-            {
-                try { handler(connId); }
-                catch (Exception e) { last = e; }
-            }
-            if (last != null) ExceptionDispatchInfo.Capture(last).Throw();   // preserves the original stack trace — logging belongs to the Unity layer; core stays log-free
+            Exception? last = IsolateSubscriberFaults(handlers, connId);
+            if (last != null) ExceptionDispatchInfo.Capture(last).Throw();   // preserves the original stack trace — lifecycle events rethrow (the Unity layer logs); the SCENE GATE event logs instead (see RaiseAllClientsSceneLoaded)
+        }
+
+        /// <summary>
+        /// Raises <see cref="AllClientsSceneLoaded"/> with the same per-subscriber isolation as the connection lifecycle
+        /// events, but the fault is LOGGED instead of rethrown (F13). The gate runs from OnClientSceneLoaded's finally, so
+        /// rethrowing here would replace the exception already unwinding from the report (a ClientConnected subscriber
+        /// fault) with the gate subscriber's — the caller's fault must stay the one the driver sees. LogFault keeps the
+        /// subscriber fault observable without touching control flow; the transition itself already completed (the pending
+        /// scene is cleared before the raise), so the gate never wedges on a faulty subscriber.
+        /// </summary>
+        private void RaiseAllClientsSceneLoaded(string scene)
+        {
+            Exception? last = IsolateSubscriberFaults(AllClientsSceneLoaded, scene);
+            if (last != null) UniNetEnvironment.LogFault(last);
         }
 
         /// <summary>Viewer position (the reference point for cull-distance tests).</summary>

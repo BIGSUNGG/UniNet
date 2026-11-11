@@ -9,8 +9,14 @@
 - **Quiet-drop counters** — `MalformedSystemWireDrops` and `UnapprovedSystemWireDrops`. Malformed/oversized handshake payloads and scene reports from unapproved senders are refused without a per-message log; the counters are the observable.
 - **`UnapprovedSystemWireDrops` gate on wire 12** — a scene report from an unapproved connection is dropped on the dispatch thread instead of consuming a main-queue slot.
 
+### Added
+
+- **`UniNetEnvironment.MainPumpActionBudget` / `DefaultMainPumpActionBudget`** — per-call cap on the normal main-queue drain (default 2048, `0` = unlimited). Engine-less hosts must set `UniNetEnvironment.LogFault` to observe isolated subscriber faults: the Core default is a no-op, so a gate subscriber exception is only observable through that hook (the Unity layer wires it to `Debug.LogException`).
+
 ### Changed
 
+- **Lifecycle events isolate subscribers (D02)** — `AllClientsSceneLoaded` now follows the same contract as `ClientConnected`/`ClientDisconnected`: one throwing subscriber no longer prevents the rest from running, and the fault is reported through `LogFault` instead of propagating. Because the gate is evaluated from a `finally`, a subscriber fault can no longer mask the exception that triggered it.
+- **`PumpMain` drains a finite number of actions per call (D03)** — `UniNetEnvironment.MainPumpActionBudget` (default 2048, `0` = unlimited) caps the normal queue per call and carries the remainder to the next frame in FIFO order, so a callback that re-queues work cannot stretch a single frame without bound. A nested `PumpMain` call from inside a pumped action returns immediately. The reserved cleanup FIFO stays unbudgeted and always drains, so disconnect/ownership cleanup is never deferred or lost.
 - **No per-packet stack traces on the handshake path** — a malformed wire 7/8/12 payload used to write `Debug.LogException` (a full stack trace) per packet, letting an unauthenticated peer flood the console with no approval and no rate limit. The handlers now drop quietly and count. Two deliberate logs remain: a protocol-version mismatch (a real contract violation, one per declaration) and a kicked sender re-declaring.
 - **Main-queue overflow logging is throttled** — first drop plus one per 5 seconds (`DroppedMainActions` stays exact), so a flood that saturates the queue can no longer emit tens of thousands of lines per frame.
 - **Rejection-log throttles are split per purpose and bounded** — ownership/gate rejections and rate-limit drops keep separate sender sets (one kind of attack can no longer silence the other), each set is capped at 8192 senders, and the window uses a monotonic clock instead of `DateTime.UtcNow`.

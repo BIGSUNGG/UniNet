@@ -208,7 +208,7 @@ namespace UniNet.Tests
                 Assert.IsInstanceOf<System.InvalidOperationException>(faults[0]);
 
                 UniNetEnvironment.PumpMain();
-                Assert.AreEqual(11, ran, "살아남은 작업은 전량 드레인된다 (기존 drain 계약 불변)");
+                Assert.AreEqual(11, ran, "살아남은 작업은 예산 내에서 전량 드레인된다 (잔여는 다음 프레임으로 이월)");
                 Assert.AreEqual(0, UniNetEnvironment.PendingMainActions);
             }
             finally

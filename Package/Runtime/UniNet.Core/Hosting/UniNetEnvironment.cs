@@ -27,6 +27,11 @@ namespace UniNet.Core.Hosting
         private static long _reservedCleanupEnqueued;
         private static long _reservedCleanupDrained;
 
+        // F13 — PumpMain reentrancy guard (1 while a pump call is draining on this thread). A callback that pumps again
+        // returns immediately: a nested drain would let a requeueing callback stretch one frame without bound. Reset in
+        // finally so a throwing action cannot wedge every later pump.
+        private static int _pumpingMain;
+
         // FR-06 — the overflow fault is logged on the FIRST drop and then at most once per 5 seconds (monotonic clock).
         // A dropped queue is a mass event, so one LogFault per rejected action would turn the overflow into a
         // console-flooding amplifier on the thread that is already starving. _droppedMainActions still counts every drop.
@@ -35,6 +40,19 @@ namespace UniNet.Core.Hosting
 
         /// <summary>FR-06 — default cap on queued main-thread actions (see <see cref="MainQueueCapacity"/>).</summary>
         public const int DefaultMainQueueCapacity = 65536;
+
+        /// <summary>F13 — default per-call drain budget (see <see cref="MainPumpActionBudget"/>).</summary>
+        public const int DefaultMainPumpActionBudget = 2048;
+
+        /// <summary>
+        /// F13 — maximum number of NORMAL queued actions one <see cref="PumpMain"/> call runs; the rest stay queued in FIFO
+        /// order and are carried to the next frame. This bounds the TIME one frame spends pumping (a callback that requeues
+        /// work used to stretch a single pump call without limit) exactly like <see cref="MainQueueCapacity"/> bounds its
+        /// growth. Read once per call, so a callback changing it takes effect on the NEXT call. <c>0</c> (or negative) =
+        /// unlimited — the pre-F13 full drain. Reserved cleanup (<see cref="QueueReservedOnMain"/>) is never budgeted:
+        /// disconnect/ownership cleanup must not be deferred by game work.
+        /// </summary>
+        public static int MainPumpActionBudget { get; set; } = DefaultMainPumpActionBudget;
 
         /// <summary>
         /// FR-06 — hard cap on normal actions waiting for <see cref="PumpMain"/> (reserved disconnect cleanup is separate).
@@ -196,7 +214,8 @@ namespace UniNet.Core.Hosting
         /// F12 — schedules a ONE-SHOT cleanup of an ALREADY-ACCEPTED connection (called by NetworkServer.DetachConnection
         /// only when <see cref="TryQueueOnMain"/> rejected). New connection admission stops at normal capacity OR while
         /// this FIFO is nonempty, so normal work plus the already-admitted cohort bounds pending main-thread work.
-        /// Drained FIFO by <see cref="PumpMain"/> after the normal queue — never inline, never on a network thread.
+        /// Drained FIFO by <see cref="PumpMain"/> after the normal queue — never inline, never on a network thread — and
+        /// never subject to <see cref="MainPumpActionBudget"/>: the reserve drains FULLY every pump call (F13).
         /// </summary>
         internal static void QueueReservedOnMain(Action action)
         {
@@ -212,22 +231,38 @@ namespace UniNet.Core.Hosting
         public static int PendingMainActions => MainQueue.Count + ReservedMainQueue.Count;
 
         /// <summary>
-        /// Runs ALL scheduled work — call from the main thread (the Unity driver Update). The full-drain contract is
-        /// unchanged (ordering and completion); the FR-06 capacity bounds growth at enqueue time, not here. F12 — after
-        /// the normal queue, the reserved cleanup FIFO drains fully in FIFO order. Any throwing action still aborts
-        /// this pump call; queued work remains for the next call. There is no per-call budget or reentrancy guard.
+        /// Runs scheduled main-thread work — call from the main thread (the Unity driver Update). F13 — the call is BUDGETED
+        /// and NON-REENTRANT: at most <see cref="MainPumpActionBudget"/> normal actions run (the remainder stays queued in
+        /// FIFO order for the next frame; the depth counter drops only for actions actually dequeued), and a callback that
+        /// calls this method again returns immediately instead of draining the queue nested. Work a callback enqueues is
+        /// therefore picked up by the ALREADY RUNNING call only while that call's own budget lasts, so neither a
+        /// self-requeueing action nor a pumping callback can make one frame unbounded (FR-06 bounds queue growth at enqueue
+        /// time, this bounds time per frame). F12 — after the normal queue the reserved cleanup FIFO drains FULLY regardless
+        /// of the budget (disconnect/ownership cleanup is never carried over), in FIFO order. Any throwing action still
+        /// aborts this pump call; the work it left behind — including this call's carry-over — resumes on the next call.
         /// </summary>
         public static void PumpMain()
         {
-            while (MainQueue.TryDequeue(out var action))
+            if (Interlocked.CompareExchange(ref _pumpingMain, 1, 0) != 0) return;   // F13 — nested call: the running loop owns the queue
+            try
             {
-                Interlocked.Decrement(ref _mainQueueDepth);
-                action();
+                int budget = MainPumpActionBudget;   // read once — a callback cannot stretch the call it is running inside
+                int drained = 0;
+                while ((budget <= 0 || drained < budget) && MainQueue.TryDequeue(out var action))
+                {
+                    Interlocked.Decrement(ref _mainQueueDepth);   // exact: only dequeued actions count, so a carry-over stays visible in PendingMainActions
+                    drained++;
+                    action();   // a throw aborts the call; nothing is lost — the dequeued action is the only one consumed
+                }
+                while (ReservedMainQueue.TryDequeue(out var reserved))
+                {
+                    Interlocked.Increment(ref _reservedCleanupDrained);
+                    reserved();
+                }
             }
-            while (ReservedMainQueue.TryDequeue(out var reserved))
+            finally
             {
-                Interlocked.Increment(ref _reservedCleanupDrained);
-                reserved();
+                Interlocked.Exchange(ref _pumpingMain, 0);
             }
         }
     }

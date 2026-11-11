@@ -489,6 +489,43 @@ namespace UniNet.Tests
         }
 
         [Test]
+        public void AllClientsSceneLoaded_구독자_예외는_격리되고_뒤_구독자는_실행된다()
+        {
+            var server = new NetworkServer();
+            var ch = new RecordingChannel();
+            AttachApproved(server, ch);
+            UniNetEnvironment.PumpMain();
+
+            var fault = new System.InvalidOperationException("gate subscriber fault");
+            var faults = new System.Collections.Generic.List<System.Exception>();
+            var previousFault = UniNetEnvironment.LogFault;
+            UniNetEnvironment.LogFault = faults.Add;
+            bool secondSubscriberRan = false;
+            int gates = 0;
+            try
+            {
+                server.AllClientsSceneLoaded += _ => throw fault;
+                string observedScene = null;
+                server.AllClientsSceneLoaded += scene => { observedScene = scene; secondSubscriberRan = true; gates++; };
+
+                server.LoadScene("Battle");
+                Assert.DoesNotThrow(() => server.OnClientSceneLoaded(ch.UniNetConnId, "Battle"),
+                    "게이트는 finally에서 발화 — 구독자 예외가 밖으로 새면 진행 중이던 보고 예외를 가린다");
+
+                Assert.IsTrue(secondSubscriberRan, "첫 구독자가 던져도 뒤 구독자는 실행된다 (수명주기 이벤트와 같은 격리 계약)");
+                Assert.AreEqual("Battle", observedScene, "뒤 구독자가 받은 씬 식별자");
+                Assert.AreEqual(1, gates, "게이트 1회");
+                Assert.IsNull(server.PendingScene, "게이트 상태는 예외와 무관하게 진행된다");
+                Assert.AreEqual(1, faults.Count, "격리된 예외는 LogFault로 남는다 — 조용한 삼킴이 아니다");
+                Assert.AreSame(fault, faults[0], "원래 예외 객체 보존");
+            }
+            finally
+            {
+                UniNetEnvironment.LogFault = previousFault;
+            }
+        }
+
+        [Test]
         public void 보고_전_게임_데이터는_유보된다()
         {
             var server = new NetworkServer();
