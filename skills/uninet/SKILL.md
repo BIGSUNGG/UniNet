@@ -386,9 +386,11 @@ Tuning notes:
 
 ### Custom field serializers
 
-Delegate a `[Replicated]` field's wire format to your own static pair — this is how you get quantized positions (6 bytes instead of 12) and how **non-primitive types** (e.g. `Vector3`) become replicable at all.
+Delegate a `[Replicated]` field's wire format to your own static pair (`MessageBufferWriter`/`MessageBufferReader` come from `MessageProtocol.Serialize`) — this is how you get quantized positions (6 bytes instead of 12) and how **non-primitive types** (e.g. `Vector3`) become replicable at all.
 
 ```csharp
+using MessageProtocol.Serialize;   // MessageBufferWriter / MessageBufferReader live here — without it the pair does not compile
+
 public static class PositionQuantized
 {
     public static void Write(ref MessageBufferWriter w, in Vector3 value)

@@ -216,6 +216,8 @@ public sealed partial class Projectile : NetworkBehaviour
 }
 ```
 
+`PositionQuantized` is a custom serializer you write yourself — a static `Write`/`Read` pair (see *Custom serializers* in `skills/uninet/SKILL.md`); it is not shipped with the package. This snippet also needs `using System.Collections.Generic;` for `List<int>`, plus `MessageProtocol.Serialize` for the buffer types.
+
 Late joiners are automatically caught up with every existing dynamic object.
 
 ### Dynamic spawn / destroy
