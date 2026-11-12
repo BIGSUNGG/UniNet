@@ -418,6 +418,14 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 | 속도 | **CLEAN** | 0 |
 | 구조 | **ISSUES → 수정** | 문서 어디에도 `UniNet.Core.Hosting` 네임스페이스 안내가 없는데 스니펫이 `UniNetTime`·`UniNetEndpointOptions`·`MoveSimulation<,>`·`UniNetEnvironment`·`SnapshotBuffer<>`·`RpcSender`를 비한정 사용 → README·SKILL에 네임스페이스 표 1줄 추가 |
 
+### 라운드 30 (2026-11-11)
+
+| 관점 | 판정 | 신규·처리 |
+| --- | --- | --- |
+| 보안 | **CLEAN** | 0 |
+| 속도 | **ISSUES(미착수·사용자 결정 필요)** | 기준선 전송이 배치·예산을 모두 우회한다: `SendCatchup`→`SendBaseline`/`SendOwnershipBaseline`이 서브마다 단건 `SendReplicate`(호출당 writer 대여 + `ToArray` + DRPC RPC 1건)인데, 틱 델타는 `FlushBatch`(1000B 캡)와 `ReplicationBudgetPerTickBytes`로 배치·예산된다. 컬 cull=0 기본 설정에서 조인 1회가 수천 건 메시지·복사·메인 큐 슬롯을 한 프레임에 몰아넣고, 텔레포트·씬 재로드의 대량 관련성 전환도 틱 예산을 무시한다. 배치 wire(13) shape가 동일해 와이어 변경 없이 태울 수 있으나 전달 그룹화·실패 격리·순서 계약이 바뀌므로 설계 결정으로 올린다 |
+| 구조 | **ISSUES → 수정** | ①`README.md:243`·`SKILL.md:157`의 `NetworkInstantiate(_avatarPrefab, ownerConnId: connId)`가 같은 블록의 `using static Net` 아래에서 바인딩 불가(CS1739 — `Net`에 소유자 오버로드 없음) ②`SKILL.md:214`의 `avatar.NetId`는 `GameObject`에 `NetId`가 없어 CS1061 → `UniNetManager.NetworkInstantiate(...)`·`avatar.GetComponent<NetworkBehaviour>().NetId`로 정정 |
+
 ## 2. FIX
 
 > 이 절은 **초기 등재(FIX 목록)** 이다. 이후 라운드의 수정·검증 결과는 §1(라운드 기록)에 라운드별로 누적된다. 아래 두 사전 승인 항목은 구현·커밋 완료다.
