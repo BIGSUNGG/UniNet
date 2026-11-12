@@ -392,6 +392,16 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 | 속도 | **CLEAN** | 0 |
 | 구조 | **ISSUES → 수정** | **소비자 표면 결함**: `README.md:101`이 **이미 삭제된** `UniNetEndpointOptions.ApplyTo(server)`를 Core 호스트 필수 호출로 안내 — 그대로 쓰면 CS1061, 건너뛰면 `ConnectionApprover`·`ExpectedProtocolVersion`·`VersionDeclareTimeoutMs`가 무음 소실(보안 기본값 경로). 라운드 4의 `ApplyTo` 제거가 README·XML doc에 전파되지 않은 잔여. → README를 `server.ApplyOptions(options)`로, 두 XML doc의 "thin delegate kept for existing callers" 문구를 실제 표면으로 정정 |
 
+### 라운드 27 (2026-11-11)
+
+| 관점 | 판정 | 신규·처리 |
+| --- | --- | --- |
+| 보안 | **ISSUES → 수정** | `AllowsServerRpc`/`AllowsSystemWire`가 R2-F03의 `IsConnectionGone` 가드 없이 `GetOrAdd`로 창을 만들어, detach 정리 이후 디스패치된 패킷이 **죽은 connId 창을 영구 재삽입**(connId는 재사용 안 됨 → 서버 수명만큼 누적, 원격 유발). 두 게이트에 사전 검사 + 삽입 후 철회 추가 |
+| 속도 | **CLEAN** | 0 (프레임·틱·수신 잔여 비용 전부 기등재 또는 "보류" 기록분) |
+| 구조 | **ISSUES → 수정** | ①`README.md`·`SKILL.md` 퀵스타트가 `using UniNet.Core;` 없이 `[Replicated]`/`[ServerRpc]`/`Delivery` 사용 → 복사 시 CS0246(샘플·Arena는 포함) ②동봉 `Package/Documentation~/index.md`가 `#v0.23.0` 핀 + "RPC 4종"(실제 3종) → `#v0.24.0`·3종으로 정정 |
+
+교훈: "게이트 하나에 넣은 방어를 같은 클래스의 다른 게이트에도 넣었는가"를 매번 확인한다.
+
 ## 2. FIX
 
 > 이 절은 **초기 등재(FIX 목록)** 이다. 이후 라운드의 수정·검증 결과는 §1(라운드 기록)에 라운드별로 누적된다. 아래 두 사전 승인 항목은 구현·커밋 완료다.
