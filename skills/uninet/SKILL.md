@@ -236,9 +236,10 @@ var options = new UniNetEndpointOptions { ProtocolVersion = "mygame-1.4.2" };
 options.DisconnectTimeoutMs = 10000;                             // keep-alive tuning (ADR-0033) — 0 = transport default 5000 ms; raise for lossy/mobile links (the 1 Hz RTT probe keeps traffic flowing)
 await UniNetManager.ServerAsync(port, options);              // server enforces (ExpectedProtocolVersion)
 await UniNetManager.ClientAsync(host, port, options);        // client declares on connect — mismatch rejects with the VersionMismatch reason
-// Constraint: with the DEFAULT ProtocolVersion the handshake compares package versions (a 0.3.x client is rejected by a 0.4.0
-// server). A CUSTOM ProtocolVersion compares YOUR identifier only — on an SDK/wire-changing release (like 0.4.0) you must bump
-// your app protocol identifier on BOTH ends yourself, or old clients keep passing the handshake with an incompatible wire.
+// Constraint: with the DEFAULT ProtocolVersion the handshake compares UniNetInfo.Version — the WIRE FORMAT version (ADR-0028),
+// not the package version. It is bumped only on a wire-format change, so a wire-invariant release (package 0.25.0 stays at
+// 0.24.0) keeps older clients connectable. A CUSTOM ProtocolVersion compares YOUR identifier only — you must bump it on BOTH
+// ends yourself on an SDK/wire-changing release, or old clients keep passing the handshake with an incompatible wire.
 
 // Network statistics (ADR-0029) — application-bandwidth view (UniNet payload bytes; wire framing excluded):
 var st = server.TrafficStats;                                 // BytesSent/BytesReceived/PacketsSent/PacketsReceived (Interlocked)
