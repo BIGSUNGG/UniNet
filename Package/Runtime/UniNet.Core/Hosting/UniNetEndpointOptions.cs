@@ -12,8 +12,8 @@ namespace UniNet.Core.Hosting
     /// game ServerRpc payload bound (65536 bytes) are all active when the caller sets nothing. Every bound keeps 0 as the
     /// explicit escape hatch (unlimited), so the previous fully-open behavior stays reachable in one assignment.
     /// Server-side settings reach the runtime through <see cref="NetworkServer.ApplyOptions"/> (R2-F01/R3-F09) — the single
-    /// option→runtime mapping, available to engine-less Core hosts too (<see cref="NetworkServer.ApplyOptions"/> is a thin delegate kept for
-    /// existing callers); <see cref="CreateSecureDefaults"/> is the null-option fallback.
+    /// option→runtime mapping, and the ONLY one: engine-less Core hosts call <c>server.ApplyOptions(options)</c> too.
+    /// <see cref="CreateSecureDefaults"/> is the null-option fallback; skipping the call leaves the security defaults unset.
     /// </summary>
     public sealed class UniNetEndpointOptions
     {

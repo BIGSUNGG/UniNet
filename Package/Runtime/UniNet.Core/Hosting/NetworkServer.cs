@@ -228,8 +228,8 @@ namespace UniNet.Core.Hosting
         /// R3-F08/R3-F09 (audit) — applies a whole <see cref="UniNetEndpointOptions"/> set to this runtime. This is the ONE
         /// option→runtime mapping and the dependency points this way only (server → options): the DTO no longer has to reach
         /// into a server to publish its own state, and every runtime field the option set carries is applied HERE — a new option
-        /// needs a branch here and nowhere else. <see cref="NetworkServer.ApplyOptions"/> is a thin delegate to this method
-        /// (kept for existing callers); <c>UniNetManager</c> calls it directly.
+        /// needs a branch here and nowhere else. This method IS the public surface (the former options-side entry point is
+        /// gone); <c>UniNetManager</c> calls it directly.
         /// <see cref="UniNetEndpointOptions.MaxConnections"/> is deliberately absent: the transport enforces it, and it receives
         /// it through <see cref="UniNetEndpointOptions.ToRpcEndpointOptions"/>. Applying a set also settles the
         /// "no options applied" signal — a host that does this is by definition configured.
