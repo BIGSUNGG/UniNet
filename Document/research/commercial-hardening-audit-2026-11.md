@@ -384,6 +384,14 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 | 속도 | **CLEAN** | 0 (프레임·틱 경로 전부 기등재 또는 "보류" 근거 기록분) |
 | 구조 | MINOR 1 | **수정**: 0.25.0의 사용자 가시 런타임 로그(평문 자격증명 경고)·공개 API(`HasUnencryptedCredentialPath`·`UniNetEnvironment.LogWarning`)가 SKILL("모든 런타임 로그는 grep 가능한 안정 문자열")·README에 미반영 → 로그 표 1행 + 엔진리스 호스트 문장 + README 불릿 추가(ADR-0022) |
 
+### 라운드 26 (2026-11-11)
+
+| 관점 | 판정 | 신규·처리 |
+| --- | --- | --- |
+| 보안 | **CLEAN** | 0 |
+| 속도 | **CLEAN** | 0 |
+| 구조 | **ISSUES → 수정** | **소비자 표면 결함**: `README.md:101`이 **이미 삭제된** `UniNetEndpointOptions.ApplyTo(server)`를 Core 호스트 필수 호출로 안내 — 그대로 쓰면 CS1061, 건너뛰면 `ConnectionApprover`·`ExpectedProtocolVersion`·`VersionDeclareTimeoutMs`가 무음 소실(보안 기본값 경로). 라운드 4의 `ApplyTo` 제거가 README·XML doc에 전파되지 않은 잔여. → README를 `server.ApplyOptions(options)`로, 두 XML doc의 "thin delegate kept for existing callers" 문구를 실제 표면으로 정정 |
+
 ## 2. FIX
 
 > 이 절은 **초기 등재(FIX 목록)** 이다. 이후 라운드의 수정·검증 결과는 §1(라운드 기록)에 라운드별로 누적된다. 아래 두 사전 승인 항목은 구현·커밋 완료다.
