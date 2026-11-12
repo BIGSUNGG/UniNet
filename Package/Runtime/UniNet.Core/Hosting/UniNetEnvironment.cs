@@ -223,7 +223,8 @@ namespace UniNet.Core.Hosting
 
         /// <summary>
         /// Protocol version this endpoint declares in the handshake (ADR-0028). Set from UniNetEndpointOptions.ProtocolVersion
-        /// by UniNetManager.ClientAsync/HostAsync; the generated client hub sends it on connect. Defaults to the package version.
+        /// by UniNetManager.ClientAsync/HostAsync; the generated client hub sends it on connect. Defaults to UniNetInfo.Version (the
+        /// wire-format version, not the package version).
         /// </summary>
         public static string LocalProtocolVersion { get; set; } = UniNetInfo.Version;
 

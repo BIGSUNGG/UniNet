@@ -37,7 +37,8 @@ namespace UniNet.Core.Hosting
         public string ConnectionKey { get; set; }
 
         /// <summary>
-        /// Protocol version declared during the handshake (ADR-0028). Defaults to the UniNet package version — same-package ends
+        /// Protocol version declared during the handshake (ADR-0028). Defaults to UniNetInfo.Version — the WIRE FORMAT version,
+        /// deliberately independent of the package version — so same-wire-generation ends
         /// always match. Set a game build version to force clients and servers from different builds apart; a mismatch is rejected
         /// server-side with a VersionMismatch kick.
         /// </summary>

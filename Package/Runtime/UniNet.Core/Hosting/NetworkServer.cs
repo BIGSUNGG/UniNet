@@ -182,7 +182,7 @@ namespace UniNet.Core.Hosting
         public int ReplicationBudgetPerTickBytes { get; set; }
 
         /// <summary>Protocol version this server expects from clients (ADR-0028 handshake). Set from UniNetEndpointOptions.ProtocolVersion;
-        /// defaults to the package version, so same-package ends always match. A client declaring a different version is rejected
+        /// defaults to UniNetInfo.Version — the WIRE FORMAT version, not the package version — so same-wire-generation ends always match. A client declaring a different version is rejected
         /// with a VersionMismatch kick. Empty string disables the check.</summary>
         public string ExpectedProtocolVersion { get; set; } = UniNetInfo.Version;
 
