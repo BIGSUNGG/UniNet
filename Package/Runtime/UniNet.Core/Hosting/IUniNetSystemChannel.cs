@@ -19,8 +19,11 @@ public interface IUniNetSystemChannel
 
     /// <summary>
     /// Sends one batched replication message — a count-prefixed blob of (netId, subId, methodId, length, payload)
-    /// entries built by the server tick. At most two batches per connection per tick: the reliable one
-    /// (ReliableOrdered) and the unreliable one (Sequenced — ordered, loss-tolerant movement streams).
+    /// entries. It carries BOTH the tick's deltas AND every full-state baseline (late-join catch-up, ownership and
+    /// relevance re-entry); the baselines flush at a ~1000 B cap outside the tick budget, so this is not limited to
+    /// two messages per tick. An implementation that drops this wire loses join state, not just deltas — the generated
+    /// hub decodes it, and every alternative channel must too. Delta batches are reliable (ReliableOrdered) or, for
+    /// loss-tolerant movement streams, unreliable (Sequenced); baselines always ride the reliable lane.
     /// </summary>
     void SendReplicateBatch(byte[] blob, DRPC.RpcDeliveryMode mode);
 

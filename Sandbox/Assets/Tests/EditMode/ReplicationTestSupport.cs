@@ -77,7 +77,10 @@ namespace UniNet.Tests
                 byte[] payload = len > 0 ? r.ReadBytes(len).ToArray() : System.Array.Empty<byte>();
                 entries.Add((netId, subId, methodId, payload));
                 if (payload.Length > 0)
+                {
                     Replicates.Add((netId, subId, methodId, payload));   // merged view — pre-batching assertions keep passing
+                    Order.Add($"replicate:{netId}:{subId}");             // per-entry order, exactly as the unbatched wire reported it
+                }
             }
             Batches.Add((mode, entries));
         }

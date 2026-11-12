@@ -2074,7 +2074,25 @@ namespace UniNet.Core.Hosting
             }
         }
 
-        /// <summary>Late-join catch-up — dynamic objects arrive as spawn messages; scene objects as per-sub full-state replication.</summary>
+        // R31 — baseline full-state sends (catch-up, ownership re-entry, relevance re-entry) ride the SAME wire-13 batch the
+        // replication tick uses instead of one reliable message per sub-object. A join in a large world used to push thousands
+        // of messages (one writer rent + ToArray copy + main-queue slot each) into a single frame. The batch is on the same
+        // ReliableOrdered lane as the single entry it replaced and is always sent after that object's OwnerUpdate/spawn, so
+        // per-object ordering is preserved. Main-thread only; flushed by the enclosing operation (or at the byte cap).
+        // CONTRACT: every IUniNetSystemChannel implementation must decode wire 13 (SendReplicateBatch) — it already carries the
+        // tick's deltas, and it now also carries baselines, so a stubbed batch sender loses join state.
+        private const int BaselineBatchBytes = 1000;   // same per-message cap as the tick batch
+        private readonly BatchBuffer _baselineBatch = new();
+
+        private void AddBaseline(ServerConnection conn, ulong netId, byte subId, int methodId, byte[] state)
+        {
+            _baselineBatch.Add(new ReplicateEntry(netId, subId, methodId, state));
+            if (_baselineBatch.Bytes >= BaselineBatchBytes) FlushBaseline(conn);
+        }
+
+        private void FlushBaseline(ServerConnection conn) => FlushBatch(_baselineBatch, conn.Channel, unreliable: false);
+
+        /// <summary>Late-join catch-up — dynamic objects arrive as spawn messages; scene objects as per-sub full-state replication (batched: one message per ~1000 B, not one per sub-object).</summary>
         private void SendCatchup(ServerConnection conn)
         {
             foreach (var (netId, entry) in SnapshotObjects())
@@ -2082,8 +2100,9 @@ namespace UniNet.Core.Hosting
                 if (!IsRelevant(entry, conn, netId)) continue;   // irrelevant object — excluded from catch-up (sent on relevance transition)
                 GetVisibleSet(conn.ConnId).Add(netId);
                 GetEverVisibleSet(conn.ConnId).Add(netId);
-                SendBaseline(conn, netId, entry, invalidateDeferred: false);   // RunPostSceneReady already pruned the entire recipient once
+                SendBaseline(conn, netId, entry, invalidateDeferred: false, flush: false);   // RunPostSceneReady already pruned the entire recipient once
             }
+            FlushBaseline(conn);   // one tail flush for the whole catch-up
         }
 
         /// <summary>
@@ -2093,7 +2112,7 @@ namespace UniNet.Core.Hosting
         /// the real owner (OWN-001). Reusing the existing OwnerUpdate wire: the receiver updates the cache synchronously
         /// while replication/spawn payloads apply on the main queue, so a pre-state notice is already visible to them.
         /// </summary>
-        private void SendBaseline(ServerConnection conn, ulong netId, ServerObjectEntry entry, bool invalidateDeferred)
+        private void SendBaseline(ServerConnection conn, ulong netId, ServerObjectEntry entry, bool invalidateDeferred, bool flush = true)
         {
             // Single-object re-entry must prune here; catch-up prunes all objects before its first baseline.
             if (invalidateDeferred) InvalidateDeferredRecipient(netId, conn.ConnId);
@@ -2103,6 +2122,7 @@ namespace UniNet.Core.Hosting
             {
                 GetSpawnTransform(entry, out float px, out float py, out float pz, out float qx, out float qy, out float qz, out float qw);
                 SendSpawnState(conn.Channel, netId, entry, px, py, pz, qx, qy, qz, qw, isOwner);
+                if (flush) FlushBaseline(conn);   // spawn is its own wire; nothing was queued, this is a no-op today and keeps the contract explicit
                 return;
             }
             for (byte subId = 0; subId < entry.Subs.Length; subId++)
@@ -2111,8 +2131,9 @@ namespace UniNet.Core.Hosting
                 if (handler == null || !handler.HasFields) continue;
                 byte[] state = TryWriteFull(handler, entry.Subs[subId].Instance, isOwner);
                 if (state != null && state.Length > 0)   // null when every field is filtered out by conditions — skip catch-up (also null on a serializer fault — that sub-object is skipped)
-                    conn.Channel.SendReplicate(netId, subId, handler.MethodId, state);
+                    AddBaseline(conn, netId, subId, handler.MethodId, state);
             }
+            if (flush) FlushBaseline(conn);
         }
 
         /// <summary>
@@ -2136,8 +2157,9 @@ namespace UniNet.Core.Hosting
                 if (handler == null || !handler.HasFields) continue;
                 byte[] state = TryWriteFull(handler, entry.Subs[subId].Instance, isOwner);   // fault-isolated — a throwing user serializer skips that sub-object, not the whole pass
                 if (state != null && state.Length > 0)   // null when conditions filter every field out — also null on a serializer fault
-                    conn.Channel.SendReplicate(netId, subId, handler.MethodId, state);
+                    AddBaseline(conn, netId, subId, handler.MethodId, state);
             }
+            FlushBaseline(conn);
         }
 
         /// <summary>

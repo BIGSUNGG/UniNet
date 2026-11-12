@@ -526,6 +526,49 @@ namespace UniNet.Tests
     }
 
     /// <summary>Recording channel — decodes batched and single replicates into (netId, value) pairs.</summary>
+    [TestFixture]
+    public sealed class BaselineBatchTests
+    {
+        private int _prevCapacity;
+        private Action<Exception> _prevFault;
+
+        [SetUp]
+        public void CaptureEnvironment()
+        {
+            _prevCapacity = UniNetEnvironment.MainQueueCapacity;
+            _prevFault = UniNetEnvironment.LogFault;
+            UniNetEnvironment.LogFault = _ => { };
+            UniNetTypeRegistry.Register(typeof(FaultyThing), new FaultyHandler());
+        }
+
+        [TearDown]
+        public void RestoreEnvironment()
+        {
+            UniNetEnvironment.MainQueueCapacity = _prevCapacity;
+            UniNetEnvironment.LogFault = _prevFault;
+            UniNetEnvironment.PumpMain();
+        }
+
+        [Test]
+        public void 조인_기준선은_배치로_전달된다()
+        {
+            UniNetEnvironment.PumpMain();
+            var server = new NetworkServer();
+            server.RegisterSceneObject(93300, new object[] { new FaultyThing { Priority = 10000 } });
+            server.RegisterSceneObject(93400, new object[] { new FaultyThing { Priority = 1 } });
+
+            var peer = new ProbeChannel();
+            Assert.AreNotEqual(0, server.AttachConnection(peer));
+            server.OnClientVersionDeclared(peer.UniNetConnId, server.ExpectedProtocolVersion);
+            UniNetEnvironment.PumpMain();
+
+            // Both scene objects' full state must arrive, and it must arrive on wire 13 — one reliable message per sub-object
+            // (the pre-batch shape) is what put thousands of messages into a single join frame.
+            Assert.AreEqual(2, peer.Entries.Count, "두 씬 오브젝트의 full-state 기준선이 도착한다");
+            Assert.GreaterOrEqual(peer.BatchMessages, 1, "기준선은 wire 13 배치로 전달된다 (sub-object별 단건 전송 금지)");
+        }
+    }
+
     internal sealed class ProbeChannel : IUniNetSystemChannel
     {
         public long UniNetConnId { get; set; }
@@ -533,6 +576,7 @@ namespace UniNet.Tests
         public bool ThrowOnNextBatch;
         public List<(ulong Id, int Value)> Values = new();
         public List<(ulong Id, byte[] Payload, DRPC.RpcDeliveryMode Mode)> Entries = new();
+        public int BatchMessages;   // wire-13 messages (baselines + tick deltas) — 0 means the channel stubbed batching
         public void SendWelcome(long connId, string serverVersion, string sessionToken) { Welcomed = true; }
         public void SendOwnerUpdate(ulong netId, long ownerConnId) { }
         private void Record(ulong netId, byte[] payload, DRPC.RpcDeliveryMode mode)
@@ -549,6 +593,7 @@ namespace UniNet.Tests
                 ThrowOnNextBatch = false;
                 throw new InvalidOperationException("Injected batch send fault");
             }
+            BatchMessages++;
             var reader = new MessageProtocol.Serialize.MessageBufferReader(blob);
             int count = reader.ReadUInt16();
             for (int i = 0; i < count; i++)
