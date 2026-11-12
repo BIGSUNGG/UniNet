@@ -1114,6 +1114,7 @@ namespace UniNet.Core.Hosting
                         var conn = declared;
                         conn.VersionApproved = true;
                         _approvedConns[conn.ConnId] = 1;   // hot-path index — kept in sync with the approval flag
+                        if (IsConnectionGone(conn.ConnId)) _approvedConns.TryRemove(conn.ConnId, out _);   // R2-F03 — the detach ran first: withdraw our own insert
                         if (!UniNetEnvironment.TryQueueOnMain(() => RunPostApproval(conn)))
                         {
                             // F12 — the release work was rejected by a saturated main queue. Revert the approval so the
@@ -1187,6 +1188,11 @@ namespace UniNet.Core.Hosting
                 if (conn.Disconnected || conn.VersionApproved) return;   // detached mid-callback / already approved (should not happen — ApprovalRequested guards re-entry)
                 conn.VersionApproved = true;
                 _approvedConns[conn.ConnId] = 1;   // hot-path index — kept in sync with the approval flag
+                if (IsConnectionGone(conn.ConnId))
+                {
+                    _approvedConns.TryRemove(conn.ConnId, out _);   // R2-F03 — the detach ran first: withdraw our own insert
+                    return;
+                }
                 RunPostApproval(conn);   // already on the main thread — direct call keeps the legacy release order
             }
             else
