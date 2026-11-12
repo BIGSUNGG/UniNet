@@ -117,6 +117,8 @@ Sister projects (bundled): [DS_Communication](https://github.com/BIGSUNGG/DS_Com
 
 Everything above is implemented and verified (EditMode/PlayMode tests + two-process RUDP round-trips). The Unreal-feature mapping matrix lives in [`Document/roadmap.md`](Document/roadmap.md).
 
+**Namespaces** — `UniNet.Core` (`[Replicated]`/`[ServerRpc]`/`[ClientRpc]`/`Delivery`), `UniNet.Core.Hosting` (runtime types used in the snippets below: `UniNetTime`, `UniNetEndpointOptions`, `UniNetEnvironment`, `MoveSimulation<,>`, `SnapshotBuffer<>`, `RpcSender`, `NetworkServer`/`NetworkClient`), and `UniNet.Unity` (`NetworkBehaviour`, `NetworkTransform`, `UniNetManager`).
+
 ## Quick Start
 
 ### 1. Install

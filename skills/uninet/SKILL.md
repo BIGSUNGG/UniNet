@@ -41,6 +41,8 @@ Add one line to your project's `Packages/manifest.json`:
 
 ### Quick start
 
+**Namespaces** — `UniNet.Core` (`[Replicated]`/`[ServerRpc]`/`[ClientRpc]`/`Delivery`), `UniNet.Core.Hosting` (runtime types used in the snippets below: `UniNetTime`, `UniNetEndpointOptions`, `UniNetEnvironment`, `MoveSimulation<,>`, `SnapshotBuffer<>`, `RpcSender`, `NetworkServer`/`NetworkClient`), and `UniNet.Unity` (`NetworkBehaviour`, `NetworkTransform`, `UniNetManager`).
+
 ```csharp
 using System.Threading.Tasks;
 using UniNet.Core;      // Replicated / ServerRpc / ClientRpc / Delivery live here
