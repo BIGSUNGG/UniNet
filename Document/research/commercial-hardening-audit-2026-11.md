@@ -402,6 +402,14 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 
 교훈: "게이트 하나에 넣은 방어를 같은 클래스의 다른 게이트에도 넣었는가"를 매번 확인한다.
 
+### 라운드 28 (2026-11-11)
+
+| 관점 | 판정 | 신규·처리 |
+| --- | --- | --- |
+| 보안 | **ISSUES → 수정** | R2-F03 계열 잔여: wire 7 디스패치(`:1116`)·`FinishApproval`(`:1189`)의 `_approvedConns` 쓰기가 detach `TryRemove`(`:995`)와 경합해 **죽은 connId 항목을 영구 재삽입**(스윕 없음·connId 재사용 없음). 두 지점에 삽입 후 철회 가드 추가 |
+| 속도 | **CLEAN** | 0 (라운드 27의 `IsConnectionGone` 2회/패킷은 사망 연결의 창 생성·락 제거와 상계 — 비계수) |
+| 구조 | **ISSUES → 수정** | ①SKILL 커스텀 직렬화기 스니펫이 `MessageBufferWriter/Reader`의 네임스페이스(`MessageProtocol.Serialize`) 없이 `using`도 없어 복사 시 CS0246 ②README 필드 예시가 미정의 `PositionQuantized`·`List<int>`를 using 없이 사용 → 스니펫에 using 추가 + README에 "직접 작성하는 타입·필요 using" 명시 |
+
 ## 2. FIX
 
 > 이 절은 **초기 등재(FIX 목록)** 이다. 이후 라운드의 수정·검증 결과는 §1(라운드 기록)에 라운드별로 누적된다. 아래 두 사전 승인 항목은 구현·커밋 완료다.
