@@ -376,6 +376,14 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 | 속도 | **CLEAN** | 0 (비계수: 생성 허브 `FireAndForget`의 송신당 `ContinueWith`·무스로틀 경고 — 정지/재접속 창 한정, 측정 없음) |
 | 구조 | MINOR 1 | **수정**: 버전 계약 문구가 7개 표면에 잔존(런타임 XML doc 3·README(반대 진술)·features·ADR-0057·Package CHANGELOG) → 일괄 정정. 역사 기록(changelog 과거 항목·research 증거 JSON)은 시점 기록이라 손대지 않고, 필요한 2곳은 "당시 서술" 괄호로 보강 |
 
+### 라운드 25 (2026-11-11)
+
+| 관점 | 판정 | 신규·처리 |
+| --- | --- | --- |
+| 보안 | **CLEAN** | 0 |
+| 속도 | **CLEAN** | 0 (프레임·틱 경로 전부 기등재 또는 "보류" 근거 기록분) |
+| 구조 | MINOR 1 | **수정**: 0.25.0의 사용자 가시 런타임 로그(평문 자격증명 경고)·공개 API(`HasUnencryptedCredentialPath`·`UniNetEnvironment.LogWarning`)가 SKILL("모든 런타임 로그는 grep 가능한 안정 문자열")·README에 미반영 → 로그 표 1행 + 엔진리스 호스트 문장 + README 불릿 추가(ADR-0022) |
+
 ## 2. FIX
 
 > 이 절은 **초기 등재(FIX 목록)** 이다. 이후 라운드의 수정·검증 결과는 §1(라운드 기록)에 라운드별로 누적된다. 아래 두 사전 승인 항목은 구현·커밋 완료다.
