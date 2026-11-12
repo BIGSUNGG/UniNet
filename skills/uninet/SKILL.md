@@ -43,6 +43,7 @@ Add one line to your project's `Packages/manifest.json`:
 
 ```csharp
 using System.Threading.Tasks;
+using UniNet.Core;      // Replicated / ServerRpc / ClientRpc / Delivery live here
 using UniNet.Unity;
 using UnityEngine;
 

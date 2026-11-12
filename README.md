@@ -135,6 +135,7 @@ RPC methods are `partial` declarations — the body goes in `{Name}_Implementati
 
 ```csharp
 using System.Threading.Tasks;
+using UniNet.Core;      // Replicated / ServerRpc / ClientRpc / Delivery live here
 using UniNet.Unity;
 using UnityEngine;
 
