@@ -426,6 +426,16 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 | 속도 | **ISSUES(미착수·사용자 결정 필요)** | 기준선 전송이 배치·예산을 모두 우회한다: `SendCatchup`→`SendBaseline`/`SendOwnershipBaseline`이 서브마다 단건 `SendReplicate`(호출당 writer 대여 + `ToArray` + DRPC RPC 1건)인데, 틱 델타는 `FlushBatch`(1000B 캡)와 `ReplicationBudgetPerTickBytes`로 배치·예산된다. 컬 cull=0 기본 설정에서 조인 1회가 수천 건 메시지·복사·메인 큐 슬롯을 한 프레임에 몰아넣고, 텔레포트·씬 재로드의 대량 관련성 전환도 틱 예산을 무시한다. 배치 wire(13) shape가 동일해 와이어 변경 없이 태울 수 있으나 전달 그룹화·실패 격리·순서 계약이 바뀌므로 설계 결정으로 올린다 |
 | 구조 | **ISSUES → 수정** | ①`README.md:243`·`SKILL.md:157`의 `NetworkInstantiate(_avatarPrefab, ownerConnId: connId)`가 같은 블록의 `using static Net` 아래에서 바인딩 불가(CS1739 — `Net`에 소유자 오버로드 없음) ②`SKILL.md:214`의 `avatar.NetId`는 `GameObject`에 `NetId`가 없어 CS1061 → `UniNetManager.NetworkInstantiate(...)`·`avatar.GetComponent<NetworkBehaviour>().NetId`로 정정 |
 
+### 라운드 31 (2026-11-11)
+
+| 관점 | 판정 | 신규·처리 |
+| --- | --- | --- |
+| 보안 | — | 이 라운드는 라운드 30의 속도 항목(기준선 배치) 구현 시도에 집중 |
+| 속도 | **시도 → 원복** | `SendBaseline`/`SendOwnershipBaseline`의 full-state를 wire 13 배치로 모으고 조인 1회당 1건으로 플러시하는 구현을 넣었고 **생성 허브 경로에서는 정상 동작**했다. 그러나 EditMode **20건 회귀** — 여러 테스트 더블이 `IUniNetSystemChannel.SendReplicateBatch`를 no-op으로 구현해 배치로 간 기준선을 조용히 잃었고, 일부는 객체 간 순서 계약(소유권 통지→상태)을 메시지 단위로 검증하고 있었다 |
+| 구조 | — | |
+
+**판단**: 이 변경은 성능 최적화가 아니라 **기준선 전달 와이어 계약 변경**이다(커스텀/엔진리스 채널이 배치 수신을 구현해야 조인 상태를 잃지 않는다). 되돌렸고 현재 트리는 초록(388/389)이다. 진행하려면 ①테스트 더블 채널의 배치 구현 보강 ②`SendReplicateBatch` 필수 계약을 SKILL·레퍼런스 채널에 명시 ③객체 간 순서 검증을 메시지 단위에서 적용 단위로 재작성 — 세 가지가 함께 필요하다. 사용자 결정 대기.
+
 ## 2. FIX
 
 > 이 절은 **초기 등재(FIX 목록)** 이다. 이후 라운드의 수정·검증 결과는 §1(라운드 기록)에 라운드별로 누적된다. 아래 두 사전 승인 항목은 구현·커밋 완료다.
