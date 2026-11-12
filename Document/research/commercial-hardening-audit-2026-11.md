@@ -410,6 +410,14 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 | 속도 | **CLEAN** | 0 (라운드 27의 `IsConnectionGone` 2회/패킷은 사망 연결의 창 생성·락 제거와 상계 — 비계수) |
 | 구조 | **ISSUES → 수정** | ①SKILL 커스텀 직렬화기 스니펫이 `MessageBufferWriter/Reader`의 네임스페이스(`MessageProtocol.Serialize`) 없이 `using`도 없어 복사 시 CS0246 ②README 필드 예시가 미정의 `PositionQuantized`·`List<int>`를 using 없이 사용 → 스니펫에 using 추가 + README에 "직접 작성하는 타입·필요 using" 명시 |
 
+### 라운드 29 (2026-11-11)
+
+| 관점 | 판정 | 신규·처리 |
+| --- | --- | --- |
+| 보안 | **CLEAN** | 0 — connId 키 per-conn 사전 11개 전수 확인: 디스패치 스레드가 쓰는 4개 전부 `IsConnectionGone` 가드 보유, 나머지는 틱/main-thread 전용이라 detach 정리와 같은 스레드 |
+| 속도 | **CLEAN** | 0 |
+| 구조 | **ISSUES → 수정** | 문서 어디에도 `UniNet.Core.Hosting` 네임스페이스 안내가 없는데 스니펫이 `UniNetTime`·`UniNetEndpointOptions`·`MoveSimulation<,>`·`UniNetEnvironment`·`SnapshotBuffer<>`·`RpcSender`를 비한정 사용 → README·SKILL에 네임스페이스 표 1줄 추가 |
+
 ## 2. FIX
 
 > 이 절은 **초기 등재(FIX 목록)** 이다. 이후 라운드의 수정·검증 결과는 §1(라운드 기록)에 라운드별로 누적된다. 아래 두 사전 승인 항목은 구현·커밋 완료다.
