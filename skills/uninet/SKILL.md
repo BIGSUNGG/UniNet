@@ -154,7 +154,7 @@ var avatar = UniNetManager.NetworkInstantiate(_avatarPrefab,
     clone => clone.GetComponent<Player>().InitServerState("Alpha"));
 
 // Spawn owned by a specific connection, the moment it connects:
-var token = NetworkInstantiate(_avatarPrefab, ownerConnId: connId);
+var token = UniNetManager.NetworkInstantiate(_avatarPrefab, connId);   // explicit owner: UniNetManager's overload (Net does not expose ownerConnId)
 ```
 
 - **Spawnable prefab gating (ADR-0024, Fusion-style)** — a prefab must carry a `NetworkSpawnable` marker on its root to be spawnable. Save the prefab once in the editor: the postprocessor stamps a GUID-hash id and bakes `Assets/Resources/UniNet/UniNetPrefabTable.asset` (auto, per project). `NetworkInstantiate` accepts only stamped prefabs — unmarked prefabs and runtime-created objects are rejected (warning + null). The spawn message carries the prefab id and every client instantiates its own copy of the same prefab; both ends must ship the prefab asset. Composition mismatches are rejected (no auto-restore). Multiple prefabs per component type are allowed.
@@ -211,7 +211,7 @@ server.ClientDisconnected += connId =>
 };
 server.DisconnectClient(connId, UniNetDisconnectReason.Kicked);    // force-disconnect (cheat/moderation/auth reject) — notice flushes, then the transport close; the client receives the Kicked reason
 server.SetOwner(item.NetId, pickerConnId);                        // explicit ownership transfer (ADR-0030) — pickups/vehicles; 0 releases (reassignment adopts)
-server.SetPlayerObject(connId, avatar.NetId);                    // declare the connection's avatar (ADR-0031) — auto-cleared on detach (readable inside the disconnect handler)
+server.SetPlayerObject(connId, avatar.GetComponent<NetworkBehaviour>().NetId);                    // declare the connection's avatar (ADR-0031) — auto-cleared on detach (readable inside the disconnect handler)
 UniNetManager.DestroyObjectsOwnedBy(connId);                    // departure cleanup — network destroy + local GO destroy of the leaver's dynamic objects (Core server.DestroyObjectsOwnedBy is network-only)
 server.ServerRpcRateLimitPerSecond = 120;                          // per-connection flood guard (ADR-0032) — default 256, 0 = unlimited; drops counted in RateLimitedServerRpcDrops
 // Oversized/malformed ServerRpc payloads never reach the handler: the generated dispatch checks

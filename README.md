@@ -240,7 +240,7 @@ var avatar = UniNetManager.NetworkInstantiate(_avatarPrefab,
 // No runtime catalog registration is needed (ADR-0024).
 
 // Spawn for a specific connection, the moment it connects:
-var token = NetworkInstantiate(_avatarPrefab, ownerConnId: connId);
+var token = UniNetManager.NetworkInstantiate(_avatarPrefab, connId);   // explicit owner: UniNetManager's overload (Net does not expose ownerConnId)
 ```
 
 ### Multiple network behaviours on one object
