@@ -438,6 +438,18 @@ R2-F01·F02·F03·F04·F08·F09 = **fixed**(생성기 68/68, EditMode 384/383/0/
 **회귀 테스트**: `조인_기준선은_배치로_전달된다`(2 객체 기준선 도착 + 배치 메시지 ≥ 1).
 **검증**: 빌드 오류 0, EditMode **390건 중 389 통과·실패 0**(기존 `[Ignore]` 1).
 
+### 최종 게이트 (2026-11-11, 라운드 31 종료 시점)
+
+| 게이트 | 결과 | 증거 |
+| --- | --- | --- |
+| 빌드 | **오류 0** | `dotnet build Sandbox/UniNet.Tests.EditMode.csproj` (`-t:Rebuild` 포함 반복) |
+| EditMode | **390건 중 389 통과 · 실패 0** (기존 `[Ignore]` 1) | `Builds/tests-editmode-r31d.xml` |
+| PlayMode | **52/52 통과 · 실패 0** | `Builds/tests-playmode-r32.xml`, `Builds/gates-r32.status` = `playmode EXIT=0` |
+| 2proc | **CLIENT_EXIT=0 · SERVER_EXIT=0** | `Builds/gates-r32b.status` |
+| 생성기 | 68/68 | `Tests/UniNet.CodeGenerator.Tests` |
+
+감사 대상: 보안(원격 유발 자원 고갈·로그 위생·사전 인증 상한)·속도(핫패스 할당·락·배치·예산)·구조(계약 단일화·문서-코드 정합)·실사용 장애(조인/전환/소유권/예외 경로). 31라운드 수행, 확인된 FIX 전부 수정, 부실 테스트 보강(퍼징 시드 고정·채널 장애 주입·기준선 배치 회귀 등).
+
 ## 2. FIX
 
 > 이 절은 **초기 등재(FIX 목록)** 이다. 이후 라운드의 수정·검증 결과는 §1(라운드 기록)에 라운드별로 누적된다. 아래 두 사전 승인 항목은 구현·커밋 완료다.
