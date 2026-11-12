@@ -1299,7 +1299,9 @@ namespace UniNet.Core.Hosting
             int limit = ServerRpcRateLimitPerSecond;
             if (limit <= 0) return true;
             double now = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;   // thread-safe clock — dispatch thread, Unity clocks are main-thread only
+            if (IsConnectionGone(connId)) return true;   // R2-F03 — never (re)create a detached connection's window: the id is never reused, so the entry would outlive the connection forever
             var w = _rpcWindows.GetOrAdd(connId, static _ => new RpcRateWindow());
+            if (IsConnectionGone(connId)) { _rpcWindows.TryRemove(connId, out _); return true; }   // the cleanup ran first: withdraw our own insert
             lock (w)
             {
                 if (now - w.WindowStart >= 1.0)
@@ -1422,7 +1424,9 @@ namespace UniNet.Core.Hosting
             int limit = SystemWireRateLimitPerSecond;
             if (limit <= 0) return true;
             double now = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;   // thread-safe clock — dispatch thread, Unity clocks are main-thread only
+            if (IsConnectionGone(connId)) return true;   // R2-F03 — same as AllowsServerRpc: a dead connection's window must not be re-inserted
             var w = _systemWireWindows.GetOrAdd(connId, static _ => new RpcRateWindow());
+            if (IsConnectionGone(connId)) { _systemWireWindows.TryRemove(connId, out _); return true; }   // the cleanup ran first: withdraw our own insert
             lock (w)
             {
                 if (now - w.WindowStart >= 1.0)
