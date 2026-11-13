@@ -171,9 +171,7 @@ namespace UniNet.Core.Hosting
                                 else
                                     ReassignOwnership();
                                 _playerObjects.Remove(conn.ConnId);   // ADR-0031 — the mapping dies with the connection, AFTER the event (ClientDisconnected handlers can still read GetPlayerObject for custom cleanup — loot drops etc.)
-                                _rpcWindows.TryRemove(conn.ConnId, out _);   // ADR-0032 — rate state dies with the connection
-                                _systemWireWindows.TryRemove(conn.ConnId, out _);   // pre-auth hardening — system-wire rate state dies with the connection
-                                _oversizedRpcDropsByConn.TryRemove(conn.ConnId, out _);   // R1-F22 — per-connection oversized-drop state dies with the connection (an approved client must not grow it by reconnecting)
+                                _wireGate.ClearConnection(conn.ConnId);   // ADR-0032/R1-F22 — rate + oversized-drop state dies with the connection
                                 conn.PendingScenes.Clear();   // ADR-0035/0057 — the scene gate readiness dies with the connection (CheckSceneGate skips disconnected)
                                 CheckSceneGate();   // departure may complete the gate
                             }

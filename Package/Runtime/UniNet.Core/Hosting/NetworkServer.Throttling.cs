@@ -65,19 +65,19 @@ namespace UniNet.Core.Hosting
             => LogThrottle.ResetForTests();
 
         /// <summary>Records one game ServerRpc dropped at the approval gate (CON-001) — called by the generated dispatch; <see cref="UnapprovedServerRpcDrops"/> is the only observable (quiet by design, no log flood).</summary>
-        public void ReportUnapprovedServerRpc(long connId) => System.Threading.Interlocked.Increment(ref _unapprovedRpcDrops);
+        public void ReportUnapprovedServerRpc(long connId) => _wireGate.ReportUnapprovedServerRpc();
 
         /// <summary>Records one SYSTEM wire message dropped for being malformed (unparsable, oversized, or with unconsumed
         /// trailing bytes) — called by the generated system handlers. Pre-auth hardening: those paths must stay quiet (a
         /// per-message log would hand an unauthenticated attacker a console-flooding lever), so <see cref="MalformedSystemWireDrops"/> is
         /// the ONLY observable for the drop.</summary>
-        public void ReportMalformedSystemWire() => System.Threading.Interlocked.Increment(ref _malformedSystemWireDrops);
+        public void ReportMalformedSystemWire() => _wireGate.ReportMalformedSystemWire();
 
         /// <summary>Records one SYSTEM wire message dropped because the sender was never approved — called by the generated
         /// wire-12 (scene loaded) handler before queueing. A scene report from an unapproved connection can do no useful work
         /// (it owns nothing, receives no data) and would only feed the main queue, so the drop is quiet and
         /// <see cref="UnapprovedSystemWireDrops"/> is the ONLY observable.</summary>
-        public void ReportUnapprovedSystemWire() => System.Threading.Interlocked.Increment(ref _unapprovedSystemWireDrops);
+        public void ReportUnapprovedSystemWire() => _wireGate.ReportUnapprovedSystemWire();
 
         /// <summary>
         /// Rate-limit gate for one ServerRpc call (ADR-0032) — called by the generated dispatch on the dispatch thread.
@@ -85,37 +85,11 @@ namespace UniNet.Core.Hosting
         /// Runtime enforcement point — not intended for direct game calls.
         /// </summary>
         public bool AllowsServerRpc(long connId)
-        {
-            int limit = ServerRpcRateLimitPerSecond;
-            if (limit <= 0) return true;
-            double now = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;   // thread-safe clock — dispatch thread, Unity clocks are main-thread only
-            if (IsConnectionGone(connId)) return true;   // R2-F03 — never (re)create a detached connection's window: the id is never reused, so the entry would outlive the connection forever
-            var w = _rpcWindows.GetOrAdd(connId, static _ => new RpcRateWindow());
-            if (IsConnectionGone(connId)) { _rpcWindows.TryRemove(connId, out _); return true; }   // the cleanup ran first: withdraw our own insert
-            lock (w)
-            {
-                if (now - w.WindowStart >= 1.0)
-                {
-                    w.WindowStart = now;
-                    w.Count = 0;
-                }
-                if (w.Count >= limit)
-                {
-                    w.Drops++;
-                    System.Threading.Interlocked.Increment(ref _rateLimitedDrops);
-                    return false;
-                }
-                w.Count++;
-                return true;
-            }
-        }
+            => _wireGate.AllowsServerRpc(connId, ServerRpcRateLimitPerSecond);
 
         /// <summary>Rate-limited ServerRpc drops for one connection (ADR-0032; 0 for unknown/never-limited connections).</summary>
         public long GetRateLimitedServerRpcDrops(long connId)
-        {
-            if (!_rpcWindows.TryGetValue(connId, out var w)) return 0;
-            lock (w) return w.Drops;   // consistent with the write side — no torn 64-bit read on 32-bit runtimes
-        }
+            => _wireGate.GetRateLimitedDrops(connId);
 
         /// <summary>
         /// S1 (audit R1-F22) — records one game ServerRpc dropped for exceeding <see cref="MaxServerRpcPayloadBytes"/>,
@@ -131,22 +105,11 @@ namespace UniNet.Core.Hosting
         /// breakdown is skipped for departed connections.
         /// Runtime enforcement point — not intended for direct game calls.
         /// </summary>
-        public void ReportOversizedServerRpc(long connId)
-        {
-            System.Threading.Interlocked.Increment(ref _oversizedServerRpcDrops);
-            if (IsConnectionGone(connId)) return;   // R2-F03 — already detached/rolled back: never re-insert its per-connection state
-            var c = _oversizedRpcDropsByConn.GetOrAdd(connId, static _ => new RpcDropCounter());
-            lock (c) c.Drops++;
-            if (IsConnectionGone(connId))
-                _oversizedRpcDropsByConn.TryRemove(connId, out _);   // R2-F03 — the cleanup ran first: withdraw our own insert
-        }
+        public void ReportOversizedServerRpc(long connId) => _wireGate.ReportOversized(connId);
 
         /// <summary>Oversized game ServerRpc drops for one connection (0 for unknown/never-dropped connections).</summary>
         public long GetOversizedServerRpcDrops(long connId)
-        {
-            if (!_oversizedRpcDropsByConn.TryGetValue(connId, out var c)) return 0;
-            lock (c) return c.Drops;   // consistent with the write side — no torn 64-bit read on 32-bit runtimes
-        }
+            => _wireGate.GetOversizedDrops(connId);
 
         /// <summary>
         /// S2 (audit R1-F23) / R2-F04 / R3-F07 — the ONE call every malformed game ServerRpc drop goes through: counts the drop
@@ -172,7 +135,7 @@ namespace UniNet.Core.Hosting
         /// </summary>
         public bool ReportMalformedServerRpc(long connId, string? reason)
         {
-            System.Threading.Interlocked.Increment(ref _malformedServerRpcDrops);   // every drop, unconditionally
+            _wireGate.CountMalformedServerRpc();   // every drop, unconditionally
             return LogThrottle.ShouldLogMalformedServerRpc(connId, reason);
         }
 
@@ -186,43 +149,14 @@ namespace UniNet.Core.Hosting
         /// Runtime enforcement point — not intended for direct game calls.
         /// </summary>
         public bool AllowsSystemWire(long connId)
-        {
-            int limit = SystemWireRateLimitPerSecond;
-            if (limit <= 0) return true;
-            double now = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;   // thread-safe clock — dispatch thread, Unity clocks are main-thread only
-            if (IsConnectionGone(connId)) return true;   // R2-F03 — same as AllowsServerRpc: a dead connection's window must not be re-inserted
-            var w = _systemWireWindows.GetOrAdd(connId, static _ => new RpcRateWindow());
-            if (IsConnectionGone(connId)) { _systemWireWindows.TryRemove(connId, out _); return true; }   // the cleanup ran first: withdraw our own insert
-            lock (w)
-            {
-                if (now - w.WindowStart >= 1.0)
-                {
-                    w.WindowStart = now;
-                    w.Count = 0;
-                }
-                if (w.Count >= limit)
-                {
-                    w.Drops++;
-                    System.Threading.Interlocked.Increment(ref _systemWireDrops);
-                    return false;
-                }
-                w.Count++;
-                return true;
-            }
-        }
+            => _wireGate.AllowsSystemWire(connId, SystemWireRateLimitPerSecond);
 
         /// <summary>System-wire rate-limit drops for one connection (0 for unknown/never-limited connections).</summary>
         public long GetSystemWireDrops(long connId)
-        {
-            if (!_systemWireWindows.TryGetValue(connId, out var w)) return 0;
-            lock (w) return w.Drops;   // consistent with the write side — no torn 64-bit read on 32-bit runtimes
-        }
+            => _wireGate.GetSystemWireDrops(connId);
 
         /// <summary>Test hook — rewinds one connection's system-wire window so the fixed 1-second rollover can be exercised without a sleep (internal test-only style, same as the rejection-log seams).</summary>
         internal void AgeSystemWireWindowForTests(long connId, double seconds)
-        {
-            if (!_systemWireWindows.TryGetValue(connId, out var w)) return;
-            lock (w) w.WindowStart -= seconds;
-        }
+            => _wireGate.AgeSystemWireWindowForTests(connId, seconds);
     }
 }

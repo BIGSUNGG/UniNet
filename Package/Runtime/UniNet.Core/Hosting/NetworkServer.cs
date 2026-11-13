@@ -112,27 +112,8 @@ namespace UniNet.Core.Hosting
         // ADR-0031 — declared connection↔player-object mapping (game-owned; ownership transfers do not move it). Main thread.
         private readonly Dictionary<long, ulong> _playerObjects = new();
 
-        // ADR-0032 — per-connection ServerRpc fixed-window rate state. Keyed separately from _connections so the
-        // dispatch-thread check never contends with the connection registry lock; per-window lock is per-connection.
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<long, RpcRateWindow> _rpcWindows = new();
-        private long _rateLimitedDrops;
-
-        // S1/S2 (audit R1-F22/F23) — quiet drop accounting for the GAME ServerRpc path (the system wires have their own
-        // counters below). Both gates run on the dispatch thread before/around parsing, so a per-message log would hand an
-        // approved-but-malicious client an unlimited console-flooding lever; these counters are the only observable.
-        // Per-connection state exists only for the oversized bound (the rate-limit window shape is not needed — there is no
-        // per-window decision) and is keyed separately from _connections for the same lock-contention reason as _rpcWindows.
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<long, RpcDropCounter> _oversizedRpcDropsByConn = new();
-        private long _oversizedServerRpcDrops;
-        private long _malformedServerRpcDrops;
-
-        // Pre-auth hardening — per-connection fixed-window cap for the SYSTEM wires (7/8/10/12/15). Those wires bypass the
-        // CON-001 approval gate by design (the handshake must survive it), so without their own cap an unauthenticated peer
-        // can drive unbounded parse/dispatch work. Exactly the ServerRpc gate's shape (same window type, monotonic clock).
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<long, RpcRateWindow> _systemWireWindows = new();
-        private long _systemWireDrops;
-        private long _malformedSystemWireDrops;
-        private long _unapprovedSystemWireDrops;
+        // Wire gates + quiet drop accounting live in WireGate (constructed in the ctor with the server's liveness probe).
+        private readonly WireGate _wireGate;
 
         // Pre-auth hardening — O(1) connId → connection index for the dispatch hot paths (wire 8 RTT report, wire 12
         // generation capture, wire 7 declaration). SnapshotConnections copies the whole registry under _gate, which a
@@ -176,7 +157,11 @@ namespace UniNet.Core.Hosting
         public static ulong Generation => (ulong)System.Threading.Interlocked.Read(ref _generationCounter);
 
         /// <summary>LIF-001 — stamps a fresh generation at instance creation (see <see cref="Generation"/>): a restart-created instance never shares a generation with its predecessor, making stale registration state self-invalidating.</summary>
-        public NetworkServer() => System.Threading.Interlocked.Increment(ref _generationCounter);
+        public NetworkServer()
+        {
+            System.Threading.Interlocked.Increment(ref _generationCounter);
+            _wireGate = new WireGate(IsConnectionGone);
+        }
 
         /// <summary>Global replication byte budget per tick — 0 = unlimited (default). Exceeding deltas are deferred to a queue and sent on the next tick.</summary>
         public int ReplicationBudgetPerTickBytes { get; set; }
@@ -575,16 +560,13 @@ namespace UniNet.Core.Hosting
             return list;
         }
 
-        private long _unapprovedRpcDrops;
-
-        /// <summary>Total game ServerRpc calls dropped because the sender never declared an accepted protocol version (CON-001; all connections, since server start).</summary>
-        public long UnapprovedServerRpcDrops => System.Threading.Interlocked.Read(ref _unapprovedRpcDrops);
+        public long UnapprovedServerRpcDrops => _wireGate.UnapprovedServerRpcDrops;
 
         /// <summary>Total system-wire messages dropped as malformed/oversized (pre-auth hardening; all connections, since server start) — the only observable for those quiet drops.</summary>
-        public long MalformedSystemWireDrops => System.Threading.Interlocked.Read(ref _malformedSystemWireDrops);
+        public long MalformedSystemWireDrops => _wireGate.MalformedSystemWireDrops;
 
         /// <summary>Total system-wire messages dropped at the pre-auth approval gate (all connections, since server start) — the only observable for those quiet drops.</summary>
-        public long UnapprovedSystemWireDrops => System.Threading.Interlocked.Read(ref _unapprovedSystemWireDrops);
+        public long UnapprovedSystemWireDrops => _wireGate.UnapprovedSystemWireDrops;
 
         // REC-002 — voluntary-leave notices (wire 15) applied to live connections. Quiet observability like
         // _unapprovedRpcDrops: a notice that loses the detach race is counted only by its absence here.
@@ -604,30 +586,16 @@ namespace UniNet.Core.Hosting
         public int VersionDeclareTimeoutMs { get; set; } = UniNetEndpointOptions.DefaultVersionDeclareTimeoutMs;
 
         /// <summary>Total ServerRpc calls dropped by the rate limit (ADR-0032; all connections, since server start).</summary>
-        public long RateLimitedServerRpcDrops => System.Threading.Interlocked.Read(ref _rateLimitedDrops);
+        public long RateLimitedServerRpcDrops => _wireGate.RateLimitedDrops;
 
         /// <summary>Total game ServerRpc calls dropped for exceeding <see cref="MaxServerRpcPayloadBytes"/> (all connections, since server start).</summary>
-        public long OversizedServerRpcDrops => System.Threading.Interlocked.Read(ref _oversizedServerRpcDrops);
+        public long OversizedServerRpcDrops => _wireGate.OversizedServerRpcDrops;
 
         /// <summary>Total game ServerRpc calls dropped as malformed/unparsable (all connections, since server start) — exact for every drop; the throttled log decision is the return value of <see cref="ReportMalformedServerRpc"/>.</summary>
-        public long MalformedServerRpcDrops => System.Threading.Interlocked.Read(ref _malformedServerRpcDrops);
+        public long MalformedServerRpcDrops => _wireGate.MalformedServerRpcDrops;
 
         /// <summary>Total system-wire messages dropped by the pre-auth rate limit (wires 7/8/10/12/15; all connections, since server start).</summary>
-        public long SystemWireDrops => System.Threading.Interlocked.Read(ref _systemWireDrops);
-
-        /// <summary>Fixed-window rate state for one connection (ADR-0032).</summary>
-        private sealed class RpcRateWindow
-        {
-            public int Count;
-            public double WindowStart;
-            public long Drops;
-        }
-
-        /// <summary>Per-connection drop counter with no window (S1 oversized game ServerRpc bound — the decision needs no time state).</summary>
-        private sealed class RpcDropCounter
-        {
-            public long Drops;
-        }
+        public long SystemWireDrops => _wireGate.SystemWireDrops;
 
         /// <summary>The pending scene identifier (null when no transition is in progress — ADR-0035/0057).</summary>
         public string? PendingScene => _pendingScene;
