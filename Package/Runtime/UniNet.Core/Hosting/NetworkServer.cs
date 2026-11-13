@@ -537,30 +537,7 @@ namespace UniNet.Core.Hosting
             }
         }
 
-        // Rejection-log throttling (ADR-0016) — process-wide, deliberately static (the generated dispatch is static). One
-        // SEPARATE sender set per signal (ownership/gate rejections, rate-limit drops, malformed ServerRpc drops) so a flood of
-        // one kind cannot silence the log of another. All are bounded: connIds are monotonically increasing per server, so an
-        // unbounded set would grow for the life of the process.
-        private static readonly HashSet<long> _ownershipRejectionLoggedConns = new();
-        private static readonly HashSet<long> _rateLimitLoggedConns = new();
-        private static readonly HashSet<(long ConnId, string Reason)> _malformedServerRpcLoggedSenders = new();
-        private static long _lastRejectionLogTicks;   // monotonic Stopwatch ticks — wall-clock jumps must not re-arm or suppress the window
-        private static long _lastRateLimitLogTicks;
-        private static long _lastMalformedServerRpcLogTicks;
-        private static readonly object _rejectionGate = new();   // lock for the static throttle state only — separate from the instance _gate
-
-        /// <summary>Bound on each logged-sender set (see <see cref="ReportServerRpcRejection"/>). Reaching it clears the set — memory stays bounded, logging degrades to "first per sender again".</summary>
-        private const int RejectionLogSenderCap = 8192;
-
-        /// <summary>
-        /// Shared throttle core (ADR-0016): bounded sender set, first hit per key, then at most one log per 5-second window.
-        /// Generic over the key so each signal keeps its OWN set/window (ownership rejection, rate-limit drop, malformed
-        /// ServerRpc) and none of them can silence another — the audit history: a shared set made one kind of attack hide
-        /// the other's log.
-        /// </summary>
-        private static readonly HashSet<long> _versionMismatchLoggedConns = new();
-        private static long _lastVersionMismatchLogTicks;
-
+        // Rejection-log throttling lives in LogThrottle (see NetworkServer.Throttling.cs forwards) — state and window logic moved
         /// <summary>Enumerates all registered server-side objects (for the driver tick, copied inside the lock).</summary>
         public IReadOnlyList<(ulong NetId, ServerObjectEntry Entry)> SnapshotObjects()
         {

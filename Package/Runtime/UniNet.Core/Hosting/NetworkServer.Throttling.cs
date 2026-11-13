@@ -25,7 +25,7 @@ namespace UniNet.Core.Hosting
         /// churn cap takes priority).
         /// </summary>
         public static bool ReportServerRpcRejection(long senderConnId)
-            => ShouldLog(_ownershipRejectionLoggedConns, ref _lastRejectionLogTicks, senderConnId);
+            => LogThrottle.ReportServerRpcRejection(senderConnId);
 
         /// <summary>
         /// Should a RATE-LIMIT drop be logged (ADR-0032/ADR-0041 flood defence) — same throttle shape as
@@ -34,7 +34,7 @@ namespace UniNet.Core.Hosting
         /// Core keeps its no-logging contract — this only decides.
         /// </summary>
         public static bool ReportRateLimitDrop(long senderConnId)
-            => ShouldLog(_rateLimitLoggedConns, ref _lastRateLimitLogTicks, senderConnId);
+            => LogThrottle.ReportRateLimitDrop(senderConnId);
 
         /// <summary>
         /// Whether the protocol version-mismatch warning should be logged for this sender right now — first per sender plus
@@ -42,49 +42,18 @@ namespace UniNet.Core.Hosting
         /// used to emit one line per declaration and could spend the handshake wire budget on console output.
         /// </summary>
         public static bool ShouldLogVersionMismatch(long connId)
-            => ShouldLog(_versionMismatchLoggedConns, ref _lastVersionMismatchLogTicks, connId);
+            => LogThrottle.ShouldLogVersionMismatch(connId);
 
         /// <summary>
         /// Sanitized, length-capped form of a client-supplied string for log output — control and format characters are
         /// replaced so a remote peer cannot forge log lines (newline/terminal escape) or flood a line with 4 KB of text.
         /// </summary>
         public static string SanitizeLogText(string? value, int maxLength)
-        {
-            if (string.IsNullOrEmpty(value) || maxLength <= 0) return string.Empty;
-            var sb = new System.Text.StringBuilder(System.Math.Min(value!.Length, maxLength));
-            for (int i = 0; i < value.Length && sb.Length < maxLength; i++)
-            {
-                char c = value[i];
-                sb.Append(char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format ? '?' : c);
-            }
-            return sb.ToString();
-        }
-
-        private static bool ShouldLog<TKey>(HashSet<TKey> logged, ref long lastLogTicks, TKey key) where TKey : notnull
-        {
-            lock (_rejectionGate)
-            {
-                if (logged.Count >= RejectionLogSenderCap) logged.Clear();   // bounded memory — reaching the cap restarts per-sender logging
-                if (!logged.Add(key)) return false;   // already logged this sender (for this cause)
-                long now = System.Diagnostics.Stopwatch.GetTimestamp();
-                long window = (long)(System.Diagnostics.Stopwatch.Frequency * 5.0);   // 5-second log window
-                if (lastLogTicks != 0 && now - lastLogTicks < window) return false;
-                lastLogTicks = now;
-                return true;
-            }
-        }
+            => LogThrottle.SanitizeLogText(value, maxLength);
 
         /// <summary>Test hook — rewinds every rejection-log window (ownership, rate limit, malformed) so the 5-second rollover can be exercised without a sleep (internal test-only style, same as the reset hook).</summary>
         internal static void AgeRejectionLogThrottleForTests(double seconds)
-        {
-            long delta = (long)(System.Diagnostics.Stopwatch.Frequency * seconds);
-            lock (_rejectionGate)
-            {
-                if (_lastRejectionLogTicks != 0) _lastRejectionLogTicks -= delta;
-                if (_lastRateLimitLogTicks != 0) _lastRateLimitLogTicks -= delta;
-                if (_lastMalformedServerRpcLogTicks != 0) _lastMalformedServerRpcLogTicks -= delta;
-            }
-        }
+            => LogThrottle.AgeForTests(seconds);
 
         /// <summary>
         /// Resets the rejection-log throttle (every sender set and every window). Test hook — the editor can run the
@@ -93,19 +62,7 @@ namespace UniNet.Core.Hosting
         /// need this.
         /// </summary>
         internal static void ResetRejectionLogThrottleForTests()
-        {
-            lock (_rejectionGate)
-            {
-                _ownershipRejectionLoggedConns.Clear();
-                _rateLimitLoggedConns.Clear();
-            _versionMismatchLoggedConns.Clear();
-            _lastVersionMismatchLogTicks = 0;
-                _malformedServerRpcLoggedSenders.Clear();
-                _lastRejectionLogTicks = 0;
-                _lastRateLimitLogTicks = 0;
-                _lastMalformedServerRpcLogTicks = 0;
-            }
-        }
+            => LogThrottle.ResetForTests();
 
         /// <summary>Records one game ServerRpc dropped at the approval gate (CON-001) — called by the generated dispatch; <see cref="UnapprovedServerRpcDrops"/> is the only observable (quiet by design, no log flood).</summary>
         public void ReportUnapprovedServerRpc(long connId) => System.Threading.Interlocked.Increment(ref _unapprovedRpcDrops);
@@ -216,7 +173,7 @@ namespace UniNet.Core.Hosting
         public bool ReportMalformedServerRpc(long connId, string? reason)
         {
             System.Threading.Interlocked.Increment(ref _malformedServerRpcDrops);   // every drop, unconditionally
-            return ShouldLog(_malformedServerRpcLoggedSenders, ref _lastMalformedServerRpcLogTicks, (connId, reason ?? string.Empty));
+            return LogThrottle.ShouldLogMalformedServerRpc(connId, reason);
         }
 
         /// <summary>
