@@ -1,0 +1,159 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Communication.Shared.Channels;
+using DRPC.Client.Network;
+using DRPC.Server.Network;
+using DRPC.Shared.Network;
+using UniNet.Core;
+using UniNet.Core.Hosting;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace UniNet.Unity
+{
+    internal sealed partial class UniNetDriver : MonoBehaviour
+    {
+        private static UniNetDriver _instance;
+
+        /// <summary>Creates the driver if missing (once, at first network start). Hidden with HideAndDontSave so it survives scene reloads and is excluded from saves.</summary>
+        public static void Ensure()
+        {
+            if (_instance != null) return;
+            UniNetTime.LocalClock = () => Time.unscaledTimeAsDouble;   // P4 — swap the core clock for Unity's unscaled clock (shared process-wide)
+            SceneManager.sceneLoaded += OnSceneLoaded;   // ADR-0025 — process-lifetime subscription; the driver survives scene reloads
+            SceneManager.sceneUnloaded += OnSceneUnloaded;   // ADR-0057 — unload readiness reporting (paired unsubscribe in OnDestroy, F08 pattern)
+            var go = new GameObject("UniNetDriver") { hideFlags = HideFlags.HideAndDontSave };
+            _instance = go.AddComponent<UniNetDriver>();
+        }
+
+        /// <summary>ADR-0057 — reports a scene UNLOAD as ready (wire 12) so the server's transition gate completes. Mirrors the
+        /// sceneLoaded registration+report hook (ADR-0025) for the unload direction; queued to the main pump like its sibling.</summary>
+        private static void OnSceneUnloaded(Scene scene)
+        {
+            string sceneName = scene.name;
+            UniNetEnvironment.QueueOnMain(() => UniNetManager.ReportSceneLoaded(sceneName));
+        }
+
+        private void OnDestroy()
+        {
+            // F08 — pair the ADR-0025 sceneLoaded subscription with this driver's ACTUAL lifetime: Ensure re-subscribes
+            // when a destroyed singleton is recreated, so without this mirrored unsubscription every destroy/recreate
+            // cycle accumulated a duplicate delegate (double registration runs and double scene-ready reports).
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneUnloaded -= OnSceneUnloaded;   // ADR-0057 — F08 mirrored unsubscribe
+            if (ReferenceEquals(_instance, this)) _instance = null;   // a stale reference must not block the next Ensure
+        }
+
+        /// <summary>Late-scene registration (ADR-0025) — re-runs scene-object registration on every scene load so
+        /// NetworkBehaviours in scenes loaded AFTER connecting (lobby → gameplay flow) become reachable on both ends.
+        /// Idempotent: objects already registered under the current session are skipped, so only the newly loaded
+        /// scene's objects register. Unloaded scenes leave stale dictionary entries behind — harmless (scene ids are
+        /// unique per scene asset and never targeted again; the server sweep drops destroyed instances).</summary>
+        private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        {
+            string sceneName = scene.name;
+            // Deferred to the next main-thread pump drain: a load initiated INSIDE an RPC dispatch (game-side
+            // LoadScene in a multicast implementation) would otherwise re-run registration on the pump's callstack,
+            // contending with network threads — listen-server clients deadlocked at the loading gate in production
+            // (ck-darkness 3-EXE verification, 2026-10-08). The queue drains from a clean driver Update next frame.
+            UniNetEnvironment.QueueOnMain(() =>
+            {
+                int server = NetworkBehaviour.RegisterAllToServer();
+                int client = NetworkBehaviour.RegisterAllToClient();
+                if (server > 0 || client > 0)
+                    Debug.Log($"[UniNet] 씬 로드 네트 등록 — {sceneName}: 서버 +{server}, 클라 +{client}");
+                UniNetManager.ReportSceneLoaded(sceneName);   // ADR-0035 — auto-report after registration (server gate checks all connections ready)
+            });
+        }
+
+        private static double _nextTimeSync;   // P4 — periodic TimeSync broadcast (assumes a single driver instance)
+        private static double _nextPing;   // ADR-0029 — periodic client RTT probe (assumes a single driver instance)
+
+        private void Update()
+        {
+            // An exception thrown by a game event handler (including lifecycle events) must not kill the pump — remaining
+            // queued work resumes next frame (same pattern as the generated code's main-pump guard)
+            try { UniNetEnvironment.PumpMain(); }
+            catch (Exception e) { Debug.LogException(e); }
+            var server = UniNetEnvironment.Server;
+            if (server != null)
+            {
+                var objects = server.SnapshotObjects();   // once per frame — shared by the sweep and the tick (avoids a second copy)
+                var alive = SweepDestroyed(server, objects);   // drop destroyed entries and tick only the living ones
+                RecordRewindHistory(alive, Time.unscaledTimeAsDouble);   // P4 — record positions for rewind-tracked objects
+                server.TickReplication(alive, Time.unscaledTimeAsDouble);
+                server.SweepGraceSessions(Time.unscaledTimeAsDouble);   // ADR-0034 — expire grace sessions   // feed the real clock — activates P3 rate and starvation policies
+                server.SweepUnapprovedConnections(Time.unscaledTimeAsDouble);   // CON-001 — kick undeclared connections at the same cadence
+                BroadcastTimeSync(server, Time.unscaledTimeAsDouble);   // P4 — time sync (once per second)
+            }
+
+            // REC-001 — resume retry cadence: while a SessionNotFound retry window is armed (wire 14), re-send the
+            // resume request at 0.5 s intervals until the window closes or a terminal result arrives
+            UniNetEnvironment.Client?.TickResumeRetry();
+
+            // ADR-0029 — client RTT probe: ping once per second while connected; the generated server hub echoes it
+            // (wire 9) and the client handler EMA-smooths the round trip into NetworkClient.RoundTripTimeMs.
+            // The probe piggybacks the current RTT so the server keeps a per-connection view (ServerConnection.RttMs).
+            if (UniNetManager.IsClientConnected
+                && Time.unscaledTimeAsDouble >= _nextPing
+                && UniNetEnvironment.ClientSender != null)
+            {
+                _nextPing = Time.unscaledTimeAsDouble + 1.0;
+                var w = MessageProtocol.Serialize.MessageBufferWriter.Create();
+                byte[] probe;
+                try
+                {
+                    w.WriteDouble(StopwatchElapsedSeconds());   // probe origin — Stopwatch domain: readable from any thread (the echo handler runs on the dispatch thread, where Unity clocks throw)
+                    w.WriteDouble(UniNetEnvironment.Client.RoundTripTimeMs);
+                    probe = w.ToArray();
+                }
+                finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)
+                UniNetEnvironment.ClientSender.UniNetSend(global::UniNet.Core.Hosting.UniNetWireIds.RttPing, probe, global::DRPC.RpcDeliveryMode.ReliableOrdered);
+            }
+        }
+
+        /// <summary>Monotonic thread-safe clock (ADR-0029 RTT probe domain) — Stopwatch-based, independent of Unity's main-thread-only clocks.</summary>
+        private static double StopwatchElapsedSeconds()
+            => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+
+        /// <summary>P4 time sync — periodically replicates the server-authoritative clock to every connection (UE ReplicatedWorldTimeSeconds equivalent).</summary>
+        private static void BroadcastTimeSync(NetworkServer server, double serverTime)
+        {
+            if (serverTime < _nextTimeSync) return;
+            _nextTimeSync = serverTime + 1.0;
+            foreach (var conn in server.SnapshotConnections())
+                if (!conn.Disconnected)
+                    conn.Channel.SendTimeSync(serverTime);
+        }
+
+        /// <summary>P4 — records positions of rewind-tracked objects (NetworkRewindHistory) in server-domain time.</summary>
+        private static void RecordRewindHistory(IReadOnlyList<(ulong NetId, NetworkServer.ServerObjectEntry Entry)> objects, double serverTime)
+        {
+            foreach (var (_, entry) in objects)
+                if (entry.Instance is NetworkBehaviour nb && nb.NetworkRewindHistory)
+                    nb.RecordRewindSample(serverTime);
+        }
+
+        private static readonly List<(ulong NetId, NetworkServer.ServerObjectEntry Entry)> AliveScratch = new();
+
+        /// <summary>
+        /// Detects network objects that vanished via a plain Destroy, replicates their destruction, and returns only the living entries.
+        /// Prevents a same-frame tick from touching a destroyed component's transform and blowing up the whole tick with a MissingReferenceException.
+        /// ponytail: full O(n) scan every frame — swap for destroyed-event hooks if object counts grow. Scratch list reused (single driver instance assumed).
+        /// </summary>
+        private static List<(ulong NetId, NetworkServer.ServerObjectEntry Entry)> SweepDestroyed(
+            NetworkServer server, IReadOnlyList<(ulong NetId, NetworkServer.ServerObjectEntry Entry)> objects)
+        {
+            AliveScratch.Clear();
+            foreach (var (netId, entry) in objects)
+            {
+                if (entry.Instance is UnityEngine.Object u && u == null)
+                    server.DestroyObject(netId);
+                else
+                    AliveScratch.Add((netId, entry));
+            }
+            return AliveScratch;
+        }
+    }
+}
