@@ -24,7 +24,7 @@ namespace UniNet.Core.Hosting
             => _viewerPositions[connId] = new ViewerPosition(x, y, z);
 
         /// <summary>Clears a connection's viewer position — the connection is no longer distance-culled (main thread).</summary>
-        public void ClearViewerPosition(long connId) => _viewerPositions.Remove(connId);
+        internal void ClearViewerPosition(long connId) => _viewerPositions.Remove(connId);
 
         /// <summary>
         /// P4 grid spatial-partition visibility (RepGraph style) — divides the world into a cellSize grid (XZ plane) and

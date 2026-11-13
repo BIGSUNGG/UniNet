@@ -216,7 +216,7 @@ namespace UniNet.Core.Hosting
         public string? PendingScene => _pendingScene;
 
         /// <summary>The kind of the in-flight transition (meaningful only while <see cref="PendingScene"/> is non-null — ADR-0057).</summary>
-        public SceneLoadMode PendingSceneMode => _pendingSceneMode;
+        internal SceneLoadMode PendingSceneMode => _pendingSceneMode;
 
         /// <summary>Completed additive scenes in load order (ADR-0057) — read-only view.</summary>
         public IReadOnlyList<string> AdditiveScenes => _additiveScenes;
