@@ -1,0 +1,11 @@
+# 2프로세스 스모크 — bash Builds/run2proc.sh 실행 로그에서 PASS 줄만 추출 (2026-11-29, 라운드 2)
+# 원본: Builds/2proc-client.log / 2proc-server.log (로그는 커밋하지 않음). [FAIL] 0건.
+[UNINET-2PROC] DYNAMIC-SPAWN-DESTROY PASS — 캐치업/브로드캐스트/조건부(OwnerOnly·SkipOwner·InitialOnly)/파괴
+[UNINET-2PROC] MULTI-COMPONENT PASS — 다중 서브 스폰/슬롯/서브별 델타/파괴
+[UNINET-2PROC] SERIALIZATION PASS — 양자화 위치(Vector3+구조체) + 배열 요소 델타(삭제·삽입·append)
+[UNINET-2PROC] OWNERSHIP-TRANSFER PASS — SetOwner 해제·재부여가 클라에 전파됨 (ADR-0030)
+[UNINET-2PROC] KICK-REASON PASS — 서버 킥 사유가 클라에 전달됨
+[UNINET-2PROC] VERSION-MISMATCH PASS — 버전 불일치 클라가 사유와 함께 거부됨
+[UNINET-2PROC] RECONNECT PASS — 소유권 재부착 (ADR-0034)
+[UNINET-2PROC] SCENE-TRANSITION PASS — 씬 전환 브로드캐스트 수신 (ADR-0035)
+CLIENT_EXIT=0 SERVER_EXIT=0
