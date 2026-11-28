@@ -109,7 +109,7 @@ namespace UniNet.Core.Hosting
             EnsureWindow();
 
             var frames = new NetworkProfilerFrame[_frames.Length];
-            Array.Copy(_frames, frames, _frames.Length);
+            CopyWindow(frames);
 
             var channels = new NetworkProfilerChannelEntry[ChannelCount];
             for (int i = 0; i < ChannelCount; i++)
@@ -139,7 +139,27 @@ namespace UniNet.Core.Hosting
         }
 
         /// <summary>
-        /// Appends the current frame window to <see cref="NetworkProfilerOptions.CsvOutputPath"/> (creating the file and its
+        /// Copies the window into <paramref name="destination"/> oldest first. The ring writes wrap, so storage order is
+        /// only time order until the first wrap — every public window read goes through here.
+        /// </summary>
+        private static void CopyWindow(NetworkProfilerFrame[] destination)
+        {
+            if (!_windowFull || _writeIndex == 0)
+            {
+                Array.Copy(_frames, destination, _frames.Length);   // not wrapped yet — storage order is time order
+                return;
+            }
+            int older = _frames.Length - _writeIndex;   // [_writeIndex..) is the older half after the wrap
+            Array.Copy(_frames, _writeIndex, destination, 0, older);
+            Array.Copy(_frames, 0, destination, older, _writeIndex);
+        }
+
+        /// <summary>Frame at time offset <paramref name="offset"/> (0 = oldest) — the write path used by the CSV dump.</summary>
+        private static NetworkProfilerFrame WindowFrameAt(int offset)
+            => _frames[_windowFull ? (_writeIndex + offset) % _frames.Length : offset];
+
+        /// <summary>
+        /// Appends the current frame window in time order (oldest frame first) to <see cref="NetworkProfilerOptions.CsvOutputPath"/> (creating the file and its
         /// header on first write). Called automatically when the window fills; call it yourself to flush on demand. A
         /// relative path resolves against <see cref="UniNetEnvironment.PersistentDataPath"/>. Never throws — a broken path
         /// is reported through <see cref="UniNetEnvironment.LogFault"/> and collection continues.
@@ -158,8 +178,8 @@ namespace UniNet.Core.Hosting
                 if (writeHeader) text.Append("seconds,bytesSent,bytesReceived,messagesSent,messagesReceived,serializeMs\n");
                 for (int i = 0; i < _frames.Length; i++)
                 {
-                    NetworkProfilerFrame frame = _frames[i];
                     if (!_windowFull && i >= _writeIndex) break;   // window not filled yet — only the sampled slots are real
+                    NetworkProfilerFrame frame = WindowFrameAt(i);   // time order, not ring storage order
                     text.Append(frame.Seconds.ToString("F3", CultureInfo.InvariantCulture)).Append(',')
                         .Append(frame.BytesSent).Append(',')
                         .Append(frame.BytesReceived).Append(',')

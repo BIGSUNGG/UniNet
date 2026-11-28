@@ -166,23 +166,41 @@ namespace UniNet.Unity
         private static string BuildOverlayText()
         {
             NetworkProfilerSnapshot snapshot = NetworkProfiling.GetSnapshot();
-            double seconds = 0.0;
+            ComputeWindowRates(snapshot.Frames, out double sentKb, out double receivedKb, out long messages);
+            float delta = Time.unscaledDeltaTime;
+            return $"FPS {1f / (delta <= 0f ? 1f : delta):F0}   대역폭 {sentKb:F1} KB/s ↑ / {receivedKb:F1} KB/s ↓\n"
+                + $"메시지 {messages} (전체 {snapshot.TotalMessagesSent} ↑ / {snapshot.TotalMessagesReceived} ↓)\n"
+                + $"오브젝트 {snapshot.Objects.Length} · RPC {snapshot.Rpcs.Length} · 연결 {snapshot.Connections.Length}";
+        }
+
+        /// <summary>
+        /// Overlay window rates — sums the sampled slots and divides by the sampled span. A slot with
+        /// <see cref="NetworkProfilerFrame.Seconds"/> 0 is a not-yet-written window slot (default), so it contributes bytes
+        /// (always 0) but no sample time. Internal so the EditMode suite pins the number itself, not the string.
+        /// </summary>
+        internal static void ComputeWindowRates(NetworkProfilerFrame[] frames, out double sentKBytesPerSecond,
+            out double receivedKBytesPerSecond, out long messages)
+        {
+            double oldest = double.MaxValue;
+            double newest = double.MinValue;
             long sent = 0L;
             long received = 0L;
-            long messages = 0L;
-            foreach (NetworkProfilerFrame frame in snapshot.Frames)
+            messages = 0L;
+            foreach (NetworkProfilerFrame frame in frames)
             {
-                seconds += frame.Seconds;
                 sent += frame.BytesSent;
                 received += frame.BytesReceived;
                 messages += frame.MessagesSent;
+                if (frame.Seconds <= 0.0) continue;   // not-yet-written window slot — no sample time
+                if (frame.Seconds < oldest) oldest = frame.Seconds;
+                if (frame.Seconds > newest) newest = frame.Seconds;
             }
-            // The window holds the last N samples; rate = bytes over the sampled span (0 span = nothing sampled yet).
-            double span = seconds <= 0.0 ? 1.0 : seconds;
-            float delta = Time.unscaledDeltaTime;
-            return $"FPS {1f / (delta <= 0f ? 1f : delta):F0}   대역폭 {(sent / span) / 1024.0:F1} KB/s ↑ / {(received / span) / 1024.0:F1} KB/s ↓\n"
-                + $"메시지 {messages} (전체 {snapshot.TotalMessagesSent} ↑ / {snapshot.TotalMessagesReceived} ↓)\n"
-                + $"오브젝트 {snapshot.Objects.Length} · RPC {snapshot.Rpcs.Length} · 연결 {snapshot.Connections.Length}";
+            // The window holds the last N samples; rate = window bytes over the sampled span. Seconds is process uptime, so
+            // the span is newest − oldest — summing the sample times would scale it with uptime. One sample has no span; it
+            // reads as a one-second window (under-reporting is the safe direction for a rate display).
+            double span = newest > oldest ? newest - oldest : 1.0;
+            sentKBytesPerSecond = sent / span / 1024.0;
+            receivedKBytesPerSecond = received / span / 1024.0;
         }
 
         private static double _nextFaultLog;   // ARCH-004 — 5 s throttle, same cadence as the Core fault loggers
