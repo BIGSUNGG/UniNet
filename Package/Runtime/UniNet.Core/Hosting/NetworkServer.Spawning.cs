@@ -91,7 +91,7 @@ namespace UniNet.Core.Hosting
                         conn.PendingSceneDestroys = null;
                         DisconnectClient(conn.ConnId, UniNetDisconnectReason.Kicked);
                         // Revoke acceptance immediately; the notice/transport close still uses the normal kick path.
-                        DetachConnection(conn.Channel);
+                        DetachConnection(conn.RawChannel);
                         continue;
                     }
                     pending.Add(netId);

@@ -1,0 +1,222 @@
+using System;
+using DRPC;
+using MessageProtocol.Serialize;
+using NUnit.Framework;
+using UniNet.Core.Hosting;
+using UnityEngine;
+
+namespace UniNet.Tests
+{
+    /// <summary>
+    /// F01 RPC interest filter — the broadcast send path must be byte-for-byte unchanged while the filter is off, and must
+    /// drop only far / unspawned recipients (never the whole frame) while it is on. Verdict caching is per replication frame.
+    /// </summary>
+    public sealed class InterestFilterTests
+    {
+        [SetUp]
+        public void RegisterGeneratedCode()
+        {
+            global::UniNet.Generated.__UniNetRegistration.Register();
+            UniNetEnvironment.PendingInterestFilter.Enabled = false;   // every test starts from the shipped default (off)
+        }
+
+        [Test]
+        public void 기본값은_꺼짐이고_판정_비용이_없다()
+        {
+            var options = new InterestFilterOptions();
+            Assert.IsFalse(options.Enabled, "기본값 — 꺼짐");
+            Assert.AreEqual(64f, options.CellSize, "기본 셀 크기");
+            Assert.AreEqual(9, options.MaxCellsPerObject, "기본 관심 셀 수(자기 + 이웃)");
+            Assert.IsFalse(options.IncludeUnspawnedObservers, "기본값 — 미스폰 연결 제외");
+
+            var server = new NetworkServer();
+            Assert.IsFalse(server.InterestFilter.Enabled, "새 서버의 필터도 꺼짐");
+            Assert.IsNull(server.ReceiverFilter, "꺼져 있으면 어댑터 자체가 없다 (핫패스 분기 1회)");
+            Assert.AreEqual(0, server.BroadcastSkippedCount, "꺼져 있으면 건너뛴 브로드캐스트 0");
+        }
+
+        [Test]
+        public void 꺼져_있으면_수신자_수가_그대로이고_채널이_감싸지지_않는다()
+        {
+            var server = new NetworkServer();
+            var target = SceneObject(server, "if-off-target", 0f);
+            var a = Connect(server);
+            var b = Connect(server);
+
+            Assert.IsInstanceOf<RecordingChannel>(server.SnapshotConnections()[0].Channel, "필터 off — 채널 원본 그대로");
+            Broadcast(server, target.NetId);
+
+            Assert.AreEqual(1, a.RpcSends.Count, "필터 off — 첫 연결 전송");
+            Assert.AreEqual(1, b.RpcSends.Count, "필터 off — 둘째 연결 전송");
+            Assert.AreEqual(0, server.BroadcastSkippedCount, "필터 off — 카운터 증가 없음");
+        }
+
+        [Test]
+        public void 켜면_관심_셀_밖_연결은_제외된다()
+        {
+            var server = new NetworkServer();
+            server.InterestFilter.Enabled = true;   // before attach — the decorator is chosen at attach time
+            server.InterestFilter.CellSize = 64f;   // x=10 → cell 0, x=500 → cell 7
+            server.InterestFilter.MaxCellsPerObject = 9;   // radius 1 cell
+
+            var target = SceneObject(server, "if-on-target", 10f);
+            var near = Connect(server);
+            var far = Connect(server);
+            var nearPlayer = SceneObject(server, "if-on-near-player", 0f);
+            var farPlayer = SceneObject(server, "if-on-far-player", 500f);
+            server.SetPlayerObject(near.UniNetConnId, nearPlayer.NetId);
+            server.SetPlayerObject(far.UniNetConnId, farPlayer.NetId);
+
+            Broadcast(server, target.NetId);
+
+            Assert.AreEqual(1, near.RpcSends.Count, "관찰자가 대상과 같은 셀 — 전송");
+            Assert.AreEqual(0, far.RpcSends.Count, "관찰자가 7셀 떨어짐(반경 1) — 제외");
+            Assert.AreEqual(1, server.BroadcastSkippedCount, "제외된 대상 1건 — 진단 카운터");
+        }
+
+        [Test]
+        public void 자기_오브젝트는_반경_0에서도_받는다()
+        {
+            var server = new NetworkServer();
+            server.InterestFilter.Enabled = true;
+            server.InterestFilter.CellSize = 1f;           // tight cells — x=10 → cell 10
+            server.InterestFilter.MaxCellsPerObject = 1;   // radius 0 — only the object's own cell
+
+            var player = SceneObject(server, "if-self-player", 10f);
+            var ch = Connect(server);
+            server.SetPlayerObject(ch.UniNetConnId, player.NetId);
+            var other = SceneObject(server, "if-self-other", 100f);   // 90 cells away
+
+            Broadcast(server, player.NetId);
+            Broadcast(server, other.NetId);
+
+            Assert.AreEqual(1, ch.RpcSends.Count, "자기 오브젝트 — 자기 자신은 항상 대상");
+            Assert.AreEqual(1, server.BroadcastSkippedCount, "90셀 떨어진 오브젝트 1건만 제외");
+        }
+
+        [Test]
+        public void 미스폰_연결은_기본_제외되고_옵션으로_포함된다()
+        {
+            // (a) 기본 — 대상이 그 연결에 스폰되지 않았으면(캐치업 이전) 보내지 않는다
+            var excluded = new NetworkServer();
+            excluded.InterestFilter.Enabled = true;
+            var skipTarget = SceneObject(excluded, "if-skip-target", 0f);
+            var skipChannel = Connect(excluded, catchUp: false);
+            excluded.SetPlayerObject(skipChannel.UniNetConnId, skipTarget.NetId);
+
+            Broadcast(excluded, skipTarget.NetId);
+
+            Assert.AreEqual(0, skipChannel.RpcSends.Count, "미스폰 연결 — 기본 제외");
+            Assert.AreEqual(1, excluded.BroadcastSkippedCount, "미스폰 연결 1건 — 카운터");
+
+            // (b) 옵션 on — 스폰 여부와 무관하게 관심 판정만 한다
+            var included = new NetworkServer();
+            included.InterestFilter.Enabled = true;
+            included.InterestFilter.IncludeUnspawnedObservers = true;
+            var includeTarget = SceneObject(included, "if-include-target", 0f);
+            var includeChannel = Connect(included, catchUp: false);
+            included.SetPlayerObject(includeChannel.UniNetConnId, includeTarget.NetId);
+
+            Broadcast(included, includeTarget.NetId);
+
+            Assert.AreEqual(1, includeChannel.RpcSends.Count, "옵션 on — 미스폰 연결도 관심 안이면 전송");
+            Assert.AreEqual(0, included.BroadcastSkippedCount, "옵션 on — 제외 없음");
+        }
+
+        [Test]
+        public void 어댑터가_던지면_그_브로드캐스트만_전송하지_않는다()
+        {
+            var server = new NetworkServer();
+            var target = SceneObject(server, "if-throw-target", 0f);
+            server.ReceiverFilter = new ThrowingFilter();   // explicit adapter — active even with InterestFilter off
+
+            // LogFault is a global sink (Unity logs it); a test must not fail on that log line.
+            var previousFault = UniNetEnvironment.LogFault;
+            UniNetEnvironment.LogFault = _ => { };
+            try
+            {
+                var a = Connect(server);
+                var b = Connect(server);
+                Broadcast(server, target.NetId);
+                Broadcast(server, target.NetId + 1);   // the frame keeps running — the next broadcast is still attempted
+
+                Assert.AreEqual(0, a.RpcSends.Count, "예외 — 첫 연결 전송 0");
+                Assert.AreEqual(0, b.RpcSends.Count, "예외 — 둘째 연결 전송 0");
+                Assert.AreEqual(4, server.BroadcastSkippedCount, "예외 — 브로드캐스트 2회 × 연결 2 = 4건 카운터(프레임은 계속 진행)");
+            }
+            finally { UniNetEnvironment.LogFault = previousFault; }
+        }
+
+        [Test]
+        public void 판정은_프레임_안에서_한_번만_평가된다()
+        {
+            var server = new NetworkServer();
+            var counting = new CountingFilter();
+            server.ReceiverFilter = counting;
+            var target = SceneObject(server, "if-cache-target", 0f);
+            var ch = Connect(server);
+
+            Broadcast(server, target.NetId);
+            Broadcast(server, target.NetId);
+            Assert.AreEqual(1, counting.Calls, "같은 프레임의 같은 (연결,오브젝트) — 판정 1회");
+            Assert.AreEqual(2, ch.RpcSends.Count, "캐시는 판정만 줄인다 — 전송은 2건");
+
+            server.TickReplication(server.SnapshotObjects(), 1.0);   // frame boundary
+            Broadcast(server, target.NetId);
+            Assert.AreEqual(2, counting.Calls, "다음 프레임 — 다시 1회 판정");
+            Assert.AreEqual(3, ch.RpcSends.Count, "전송 3건");
+        }
+
+        private static SpawnablePlayer SceneObject(NetworkServer server, string name, float x)
+        {
+            var comp = ReplicationTestSupport.RegisterScene<SpawnablePlayer>(server, name);
+            comp.transform.position = new Vector3(x, 0f, 0f);
+            return comp;
+        }
+
+        private static RecordingChannel Connect(NetworkServer server, bool catchUp = true)
+        {
+            var channel = new RecordingChannel();
+            server.AttachConnection(channel);
+            server.OnClientVersionDeclared(channel.UniNetConnId, server.ExpectedProtocolVersion ?? "");   // CON-001 — fake channels declare too
+            if (catchUp) UniNetEnvironment.PumpMain();   // seed _visible so the object counts as spawned to this connection
+            return channel;
+        }
+
+        /// <summary>The generated ClientRpc broadcast loop, with this suite's method id (above the reserved system range).</summary>
+        private static void Broadcast(NetworkServer server, ulong netId)
+        {
+            var writer = MessageBufferWriter.Create();
+            byte[] payload;
+            try
+            {
+                writer.WriteUInt64(netId);
+                writer.WriteByte(0);
+                payload = writer.ToArray();
+            }
+            finally { writer.Dispose(); }
+
+            foreach (var conn in server.SnapshotConnections())
+                conn.Channel.UniNetSend(GameMethodId, payload, RpcDeliveryMode.ReliableOrdered);
+        }
+
+        private const int GameMethodId = 120;   // >= UniNetWireIds.ReservedMethodIdBoundary — a generated game RPC
+
+        private sealed class ThrowingFilter : IReceiverFilterAdapter
+        {
+            public bool ShouldSend(long connId, ulong netId, int methodId)
+                => throw new InvalidOperationException("filter fault under test");
+        }
+
+        private sealed class CountingFilter : IReceiverFilterAdapter
+        {
+            internal int Calls;
+
+            public bool ShouldSend(long connId, ulong netId, int methodId)
+            {
+                Calls++;
+                return true;
+            }
+        }
+    }
+}

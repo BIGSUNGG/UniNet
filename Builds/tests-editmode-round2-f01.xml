@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="7" result="Passed" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.2120316">
+  <test-suite type="TestSuite" id="1000" name="Sandbox" fullname="Sandbox" runstate="Runnable" testcasecount="411" result="Passed" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.212032" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="EditMode" />
+    </properties>
+    <test-suite type="Assembly" id="1485" name="UniNet.Tests.EditMode.dll" fullname="C:/Projects/DS/UniNet/Sandbox/Library/ScriptAssemblies/UniNet.Tests.EditMode.dll" runstate="Runnable" testcasecount="411" result="Passed" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.193077" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="27140" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <test-suite type="TestSuite" id="1486" name="UniNet" fullname="UniNet" runstate="Runnable" testcasecount="411" result="Passed" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.186881" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-suite type="TestSuite" id="1487" name="Tests" fullname="UniNet.Tests" runstate="Runnable" testcasecount="411" result="Passed" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.184614" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-suite type="TestFixture" id="1133" name="InterestFilterTests" fullname="UniNet.Tests.InterestFilterTests" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" testcasecount="7" result="Passed" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.170847" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1134" name="기본값은_꺼짐이고_판정_비용이_없다" fullname="UniNet.Tests.InterestFilterTests.기본값은_꺼짐이고_판정_비용이_없다" methodname="기본값은_꺼짐이고_판정_비용이_없다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="332778361" result="Passed" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.063320" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1135" name="꺼져_있으면_수신자_수가_그대로이고_채널이_감싸지지_않는다" fullname="UniNet.Tests.InterestFilterTests.꺼져_있으면_수신자_수가_그대로이고_채널이_감싸지지_않는다" methodname="꺼져_있으면_수신자_수가_그대로이고_채널이_감싸지지_않는다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="2098989100" result="Passed" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.048799" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1138" name="미스폰_연결은_기본_제외되고_옵션으로_포함된다" fullname="UniNet.Tests.InterestFilterTests.미스폰_연결은_기본_제외되고_옵션으로_포함된다" methodname="미스폰_연결은_기본_제외되고_옵션으로_포함된다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="10639130" result="Passed" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.009556" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1139" name="어댑터가_던지면_그_브로드캐스트만_전송하지_않는다" fullname="UniNet.Tests.InterestFilterTests.어댑터가_던지면_그_브로드캐스트만_전송하지_않는다" methodname="어댑터가_던지면_그_브로드캐스트만_전송하지_않는다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="190353856" result="Passed" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.005943" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1137" name="자기_오브젝트는_반경_0에서도_받는다" fullname="UniNet.Tests.InterestFilterTests.자기_오브젝트는_반경_0에서도_받는다" methodname="자기_오브젝트는_반경_0에서도_받는다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="933833590" result="Passed" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.001826" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1136" name="켜면_관심_셀_밖_연결은_제외된다" fullname="UniNet.Tests.InterestFilterTests.켜면_관심_셀_밖_연결은_제외된다" methodname="켜면_관심_셀_밖_연결은_제외된다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="894883700" result="Passed" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.002498" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1140" name="판정은_프레임_안에서_한_번만_평가된다" fullname="UniNet.Tests.InterestFilterTests.판정은_프레임_안에서_한_번만_평가된다" methodname="판정은_프레임_안에서_한_번만_평가된다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="2037952751" result="Passed" start-time="2026-11-28 20:18:30Z" end-time="2026-11-28 20:18:30Z" duration="0.012006" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[Saving results to: C:/Projects/DS/UniNet/Builds/editmode-f01.xml
+]]></output>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>

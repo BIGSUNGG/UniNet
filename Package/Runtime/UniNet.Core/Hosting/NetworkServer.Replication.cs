@@ -61,6 +61,7 @@ namespace UniNet.Core.Hosting
             // R4/P1+P3 — the per-tick scratch is recycled as-is: no allocation once the peak sizes are reached.
             ResetVisibilityCells(connections.Count);
             _overflowArenaCursor = 0;
+            ResetSendVerdicts();   // F01 — receiver-filter verdicts are valid for exactly one replication frame
 
             bool timed = !double.IsNaN(time);
             int budget = timed ? ReplicationBudgetPerTickBytes : 0;   // immediate mode skips the budget policy too (P2-compatible contract)

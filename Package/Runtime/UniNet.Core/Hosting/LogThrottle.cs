@@ -23,6 +23,8 @@ namespace UniNet.Core.Hosting
         private const int SenderCap = 8192;
         private static readonly HashSet<long> _versionMismatchLoggedConns = new();
         private static long _lastVersionMismatchLogTicks;
+        private static readonly HashSet<(long ConnId, ulong NetId)> _receiverFilterFaultLogged = new();
+        private static long _lastReceiverFilterFaultLogTicks;
 
         /// <summary>Should a ServerRpc OWNERSHIP/gate rejection be logged — first rejection per sender, plus at most one global log per 5 seconds.</summary>
         public static bool ReportServerRpcRejection(long senderConnId)
@@ -35,6 +37,10 @@ namespace UniNet.Core.Hosting
         /// <summary>Whether the protocol version-mismatch warning should be logged for this sender right now — its own set and window.</summary>
         public static bool ShouldLogVersionMismatch(long connId)
             => ShouldLog(_versionMismatchLoggedConns, ref _lastVersionMismatchLogTicks, connId);
+
+        /// <summary>F01 — whether a receiver-filter fault should be logged for this (connection, object) right now — first fault per pair, plus one global log per 5 seconds.</summary>
+        public static bool ReportReceiverFilterFault(long connId, ulong netId)
+            => ShouldLog(_receiverFilterFaultLogged, ref _lastReceiverFilterFaultLogTicks, (connId, netId));
 
         /// <summary>Sanitized, length-capped form of a client-supplied string for log output.</summary>
         public static string SanitizeLogText(string? value, int maxLength)

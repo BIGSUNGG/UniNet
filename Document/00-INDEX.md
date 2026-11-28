@@ -28,6 +28,7 @@
 - [[features/movement-prediction|movement-prediction]] — 이동 예측: 게임 정의 입력·상태 구조체·고정 스텝 CSP&R·점프/대시/구르기/텔레포트 (구현됨 — ADR-0013·0037·0038)
 - [[features/custom-netserialize|custom-netserialize]] — 커스텀 필드 직렬화: [Replicated(Serializer)] 정적 Write/Read 계약·양자화 (구현됨 — 제너레이터 0.1.9, ADR-0020)
 - [[features/network-statistics|network-statistics]] — 네트워크 통계: 트래픽 카운터(페이로드 바이트)·RTT 프로브·큐 깊이 (구현됨 — 제너레이터 0.2.4, ADR-0029)
+- [[features/rpc-interest-filter|rpc-interest-filter]] — RPC 관심 필터: 브로드캐스트를 관심 셀·스폰 여부로 거르는 옵션(기본 OFF)·IReceiverFilterAdapter 위임 지점 (구현됨 — F01)
 - [[features/fastarray-delta|fastarray-delta]] — 배열/리스트 요소 델타 동기화: 옵 인코딩·섀도 diff (구현됨 — 제너레이터 0.2.1, ADR-0020)
 
 ### examples/ — 예시 게임 문서

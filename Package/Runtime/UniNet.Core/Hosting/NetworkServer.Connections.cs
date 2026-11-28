@@ -62,7 +62,7 @@ namespace UniNet.Core.Hosting
             if (channel == null) throw new ArgumentNullException(nameof(channel));
             lock (_gate)
             {
-                var conn = new ServerConnection(_nextConnId++, channel);
+                var conn = new ServerConnection(this, _nextConnId++, channel);
                 channel.UniNetConnId = conn.ConnId;
                 conn.SessionToken = IssueSessionToken();   // ADR-0034 — grace-session reattach identity
                 // CON-001 — AttachedAtClock stays NaN here: this section runs on the DRPC ACCEPT thread and
@@ -124,7 +124,7 @@ namespace UniNet.Core.Hosting
             {
                 for (int i = 0; i < _connections.Count; i++)
                 {
-                    if (ReferenceEquals(_connections[i].Channel, channel))
+                    if (ReferenceEquals(_connections[i].RawChannel, channel))
                     {
                         var conn = _connections[i];
                         conn.Disconnected = true;
@@ -481,7 +481,7 @@ namespace UniNet.Core.Hosting
             foreach (var conn in SnapshotConnections())
             {
                 if (conn.ConnId != connId || conn.Disconnected) continue;
-                _ = CloseAfterNoticeAsync(conn.Channel, reason);
+                _ = CloseAfterNoticeAsync(conn.RawChannel, reason);   // raw — CloseAfterNoticeAsync closes through the HubBase cast
                 return true;
             }
             return false;

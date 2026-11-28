@@ -46,6 +46,7 @@ namespace UniNet.Tests
             DisconnectNotices.Clear();
             LoadScenes.Clear();
             LoadSceneModes.Clear();
+            RpcSends.Clear();
         }
 
         public void SendWelcome(long connId, string serverVersion, string sessionToken) { }
@@ -108,6 +109,10 @@ namespace UniNet.Tests
             LoadScenes.Add(sceneName);
             LoadSceneModes.Add(mode);
         }
-        public void UniNetSend(int methodId, byte[] payload, RpcDeliveryMode mode) { }
+        /// <summary>F01 — game/system RPCs that reached this channel through <see cref="UniNetSend"/>. Cleared by <see cref="Clear"/>.</summary>
+        internal readonly List<(int methodId, byte[] payload)> RpcSends = new();
+
+        public void UniNetSend(int methodId, byte[] payload, RpcDeliveryMode mode)
+            => RpcSends.Add((methodId, payload));
     }
 }

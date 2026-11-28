@@ -32,6 +32,15 @@ namespace UniNet.Unity
         private static volatile bool _clientConnected;   // shared between the network thread (Disconnected handler) and the main thread — volatile for visibility
 
         /// <summary>
+        /// F01 — RPC interest filter settings. Configure before <see cref="ServerAsync"/>: the settings object is handed
+        /// to the server it creates, and <see cref="InterestFilterOptions.Enabled"/> is read per send, so turning it off
+        /// again makes the very next send bypass the filter. Default OFF — every eligible connection receives game RPCs
+        /// exactly as before.
+        /// </summary>
+        public static InterestFilterOptions InterestFilter
+            => UniNetEnvironment.Server?.InterestFilter ?? UniNetEnvironment.PendingInterestFilter;
+
+        /// <summary>
         /// Client session-ended event — raised on the main thread when the session ends remotely, with the
         /// application-level reason (ADR-0027): Kicked (server DisconnectClient), ServerShutdown (server stop),
         /// or ConnectionLost (no notice — network loss/timeout, or a best-effort notice lost with the connection).
@@ -102,7 +111,12 @@ namespace UniNet.Unity
         /// the options object and an option-less start is still wide open.
         /// </summary>
         internal static void ApplyServerOptions(NetworkServer server, UniNetEndpointOptions resolved)
-            => server.ApplyOptions(resolved);
+        {
+            server.ApplyOptions(resolved);
+            // F01 — pre-start configuration becomes the running server's options (same instance: flipping Enabled mid-session
+            // still works; the per-connection decorator is chosen when a connection attaches).
+            server.InterestFilter = UniNetEnvironment.PendingInterestFilter;
+        }
 
         /// <summary>
         /// S1 (audit R1-F22) / R2-F01 — one warning per server start when the game-credential path (CON-002

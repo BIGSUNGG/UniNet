@@ -211,13 +211,36 @@ namespace UniNet.Core.Hosting
             /// grace-session reattach. Empty = not issued (inactive; grace saving treats it as no session).</summary>
             public string SessionToken { get; internal set; } = string.Empty;
 
-            /// <summary>The connection's send channel (the generated server hub — generated code type-casts it for sends).</summary>
-            public IUniNetSystemChannel Channel { get; }
-
-            internal ServerConnection(long connId, IUniNetSystemChannel channel)
+            /// <summary>
+            /// The connection's send channel — the generated server hub, wrapped by the send-path decorator (F01 receiver
+            /// filter) when the filter is active. Everything that sends to this connection goes through here.
+            /// </summary>
+            public IUniNetSystemChannel Channel
             {
+                get
+                {
+                    NetworkServer server = Server;
+                    if (server.ReceiverFilter == null) return RawChannel;
+                    return _decorated ??= server.DecorateChannel(RawChannel, ConnId);
+                }
+            }
+
+            /// <summary>
+            /// The undecorated channel — identity and transport casts only (detach matching, HubBase disconnect). Sends must
+            /// go through <see cref="Channel"/> so the decorators are never bypassed.
+            /// </summary>
+            internal IUniNetSystemChannel RawChannel { get; }
+
+            private IUniNetSystemChannel _decorated;
+
+            /// <summary>The server that owns this connection (checks the live filter/profiler options on every send).</summary>
+            internal NetworkServer Server { get; }
+
+            internal ServerConnection(NetworkServer server, long connId, IUniNetSystemChannel channel)
+            {
+                Server = server;
                 ConnId = connId;
-                Channel = channel;
+                RawChannel = channel;
             }
         }
 

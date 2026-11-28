@@ -5,6 +5,10 @@
 
 ## [2026-11-29]
 
+### Added
+
+- **F01 — RPC 관심 필터(기본 OFF)** — 브로드캐스트가 관심 셀·스폰 여부로 걸러진다. 공개 표면: `InterestFilterOptions`(`Enabled=false`·`CellSize=64`·`MaxCellsPerObject=9`·`IncludeUnspawnedObservers=false`), `UniNetManager.InterestFilter`/`NetworkServer.InterestFilter`, `NetworkServer.ReceiverFilter`(`IReceiverFilterAdapter` — DRPC RPC-F11 위임 지점), `NetworkServer.BroadcastSkippedCount`. 훅은 `ServerConnection.Channel` 의 지연 데코레이터(`FilteringSystemChannel`)이고 원본 채널은 `RawChannel` 로 분리 — 생성기 변경 0·와이어 불변. 판정은 `(연결,오브젝트)` 키로 매 복제 틱 캐시, 필터 예외는 그 브로드캐스트만 드롭 + 카운터 + 스로틀 로그. 문서: [[features/rpc-interest-filter]]. 검증: EditMode `InterestFilterTests` 7/7.
+
 ### Changed
 
 - **벤더 형제 DLL 갱신(라운드 1 계약 6 — 드리프트 0)** — nuget.org nupkg의 `lib/netstandard2.1` 어셈블리로 교체: DRPC 3.6.1→**3.7.0**(Attribute·Shared·Client·Server), Communication.Shared·RUDP Shared/Client/Server 2.7.1→**2.8.0**, MessageProtocol·Core 3.2.1→**3.2.2**. 소스젠도 동일 계열로: DRPC.CodeGenerator 3.6.1→**3.7.0**·MessageProtocol.CodeGenerator 3.2.1→**3.2.2**. `.dll.meta` GUID 불변·새 파일 0(12개 파일 교체). 서드파티 LiteNetLib 2.1.4·BouncyCastle 2.7.0은 불변 — DRPC 3.7.0·Communication 2.8.0 nuspec 요구와 일치(불일치 0). `Package/tools/update-dlls.sh` 핀 동기화.
