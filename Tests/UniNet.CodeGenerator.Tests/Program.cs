@@ -156,6 +156,27 @@ internal static class Program
               && !batchReceiver.Contains("payloads", StringComparison.Ordinal),
             "R1-F13 — wire 13 decodes entries as frame slices: no per-entry ReadBytes+ToArray copy and no parallel payloads array (slice=" + batchReceiver.Length + " chars)");
 
+        // ── SEC-002 (round-1 audit) — the collection delta index comes straight from the remote peer, so the generated
+        // replayer must reject an out-of-range idx BEFORE it indexes/inserts/removes: both the array and the List branch
+        // emit the same guard, and it must run before the element read (a forged index never decodes element bytes).
+        string applyFlags = GeneratedMember(generatedHub, "__UniNetCollApply_Values(AuditProbe o");
+        string applyScores = GeneratedMember(generatedHub, "__UniNetCollApply_Items(AuditProbe o");
+        int indexGuards = CountOccurrences(generatedHub, "if (apply && (op == 1 ? idx > count : idx >= count))");
+        Check(applyFlags.Contains("if (apply && (op == 1 ? idx > count : idx >= count))", StringComparison.Ordinal)
+              && applyScores.Contains("if (apply && (op == 1 ? idx > count : idx >= count))", StringComparison.Ordinal)
+              && applyFlags.Contains("InvalidDataException", StringComparison.Ordinal)
+              && applyFlags.IndexOf("if (apply && (op == 1 ? idx > count : idx >= count))", StringComparison.Ordinal)
+                 < applyFlags.IndexOf("var e = ", applyFlags.IndexOf("if (op == 0)", StringComparison.Ordinal), StringComparison.Ordinal)
+              && indexGuards >= 2,
+            "SEC-002 — array AND List replays bound-check the wire idx before the element read (guards=" + indexGuards + ")");
+
+        // ── PERF-003 (round-1 audit) — an array delta that keeps the length is written into the LIVE array; the List
+        // buffer (the old always-copy path) is promoted only by Insert/RemoveAt/Clear, so a Set-only delta allocates nothing.
+        Check(applyFlags.Contains("var arr = apply ? (o.Values ?? new int[0]) : null;", StringComparison.Ordinal)
+              && applyFlags.Contains("o.Values = buf != null ? buf.ToArray() : arr;", StringComparison.Ordinal)
+              && !generatedHub.Contains("replays through a list buffer", StringComparison.Ordinal),
+            "PERF-003 — a length-preserving array delta writes the live array (List promoted only when the length changes)");
+
         // ── S1/S2 (audit R1-F22/F23) — game ServerRpc bounds. The bound must sit in the shared dispatch wrapper (all game
         // ServerRpcs), check the size STRICTLY before the handler runs (the handler is where parsing happens), count the drop,
         // and the receive handler must be quiet on malformed payloads: a per-packet stack trace was the whole F23 finding.
@@ -641,6 +662,23 @@ internal static class Program
         return end < 0 ? source.Substring(start) : source.Substring(start, end - start);
     }
 
+    /// <summary>One emitted member, sliced from `marker` to the next 8-space-indented closing brace (the member boundary in
+    /// the generated files). Empty when absent — a missing member then reads as a failed check.</summary>
+    private static string GeneratedMember(string source, string marker)
+    {
+        int start = source.IndexOf(marker, StringComparison.Ordinal);
+        if (start < 0) return string.Empty;
+        int end = source.IndexOf("\n        }", start, StringComparison.Ordinal);
+        return end < 0 ? source.Substring(start) : source.Substring(start, end - start);
+    }
+
+    private static int CountOccurrences(string source, string needle)
+    {
+        int count = 0;
+        for (int i = source.IndexOf(needle, StringComparison.Ordinal); i >= 0; i = source.IndexOf(needle, i + needle.Length, StringComparison.Ordinal)) count++;
+        return count;
+    }
+
     private static string? FindRepoRoot(string start)
     {
         for (var dir = new DirectoryInfo(start); dir != null; dir = dir.Parent!)
@@ -816,6 +854,28 @@ namespace UniNet.Tests.Headless
         { SenderValidateSeen = sender.ConnId; return System.Threading.Tasks.Task.FromResult(true); }
         private void RpcSenderChat_Implementation(string message, global::UniNet.Core.Hosting.RpcSender sender)
         { SenderConnSeen = sender.ConnId; SenderIsLocalSeen = sender.IsLocal; }
+    }
+
+    // Round-1 audit probe — replicated collection fields (SEC-002 wire-idx guard, PERF-003 in-place array replay) plus an
+    // ownership+validate ServerRpc, so the generated replayer / single-object replicate receiver / dispatch wrapper are all
+    // emitted and textually assertable without shipping a new probe type into the Sandbox fixtures.
+    public sealed partial class AuditProbe : global::UniNet.Unity.NetworkBehaviour
+    {
+        [global::UniNet.Core.Replicated]
+        public int[] Values = new int[0];
+
+        [global::UniNet.Core.Replicated]
+        public System.Collections.Generic.List<int> Items = new System.Collections.Generic.List<int>();
+
+        public int MovedCalls;
+        public int LastMoved;
+
+        [global::UniNet.Core.ServerRpc(Validate = true)]
+        internal partial void RpcMove(int amount);
+        private System.Threading.Tasks.Task<bool> RpcMove_Validate(int amount) { ValueChecked = amount; return System.Threading.Tasks.Task.FromResult(true); }
+        private void RpcMove_Implementation(int amount) { MovedCalls++; LastMoved = amount; }
+
+        public int ValueChecked = -1;
     }
 }
 ";

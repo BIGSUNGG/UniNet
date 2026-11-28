@@ -21,6 +21,7 @@ namespace UniNet.CodeGenerator
             string roList = $"global::System.Collections.Generic.IReadOnlyList<{T}>";
             string listOf = $"global::System.Collections.Generic.List<{T}>";
             bool elemNullable = f.ElementType!.IsReferenceType;   // value types never carry the null flag
+            string indexLimit = $"\"[UniNet] FastArray 필드 '{f.Name}' 델타 인덱스가 컬렉션 범위를 벗어났습니다\"";
             string limit = $"\"[UniNet] FastArray 필드 '{f.Name}' 요소 수 상한(65535) 초과 — 요소를 줄이거나 분할하세요\"";
 
             // element write statement for expression `e` (null flag only for reference elements)
@@ -161,7 +162,10 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("            bool apply = !o.IsServer;");
             if (f.IsArray)
             {
-                sb.AppendLine($"            var buf = apply ? new {listOf}(o.{f.Name} ?? new {T}[0]) : null;   // T[] replays through a list buffer");
+                // PERF-003 — the live array is written in place while the op sequence keeps the length; the List buffer (the
+                // old always-copy path) is promoted only by Insert/RemoveAt/Clear, i.e. only when the length really changes.
+                sb.AppendLine($"            var arr = apply ? (o.{f.Name} ?? new {T}[0]) : null;");
+                sb.AppendLine($"            {listOf} buf = null;");
             }
             else
             {
@@ -170,20 +174,29 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("            for (int k = 0; k < ops; k++)");
             sb.AppendLine("            {");
             sb.AppendLine("                byte op = reader.ReadByte();");
+            if (f.IsArray)
+                sb.AppendLine("                int count = apply ? (buf != null ? buf.Count : arr!.Length) : 0;");
+            else
+                sb.AppendLine($"                int count = apply ? o.{f.Name}!.Count : 0;");
             sb.AppendLine("                if (op == 3)");
             sb.AppendLine("                {");
             if (f.IsArray)
-                sb.AppendLine("                    if (apply) buf!.Clear();");
+                sb.AppendLine("                    if (apply && count > 0) { if (buf == null) buf = new " + listOf + "(arr!); buf.Clear(); }");
             else
                 sb.AppendLine($"                    if (apply) o.{f.Name}!.Clear();");
             sb.AppendLine("                    continue;");
             sb.AppendLine("                }");
             sb.AppendLine("                ushort idx = reader.ReadUInt16();");
+            // SEC-002 — the index arrives from the remote peer: Set/RemoveAt must address an existing slot, Insert may
+            // append (idx == count). An out-of-range index is a forged/corrupt delta — report it as malformed data so the
+            // existing per-entry isolation (batch: per entry; single: per message) counts and drops exactly one payload.
+            sb.AppendLine("                if (apply && (op == 1 ? idx > count : idx >= count))");
+            sb.AppendLine("                    throw new global::System.IO.InvalidDataException(" + indexLimit + ");");
             sb.AppendLine("                if (op == 0)");
             sb.AppendLine("                {");
             sb.AppendLine($"                    var e = {ElemRead()};");
             if (f.IsArray)
-                sb.AppendLine("                    if (apply) buf![(int)idx] = e;");
+                sb.AppendLine("                    if (apply) { if (buf != null) buf[(int)idx] = e; else arr![(int)idx] = e; }");
             else
                 sb.AppendLine($"                    if (apply) o.{f.Name}![(int)idx] = e;");
             sb.AppendLine("                }");
@@ -191,20 +204,20 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("                {");
             sb.AppendLine($"                    var e = {ElemRead()};");
             if (f.IsArray)
-                sb.AppendLine("                    if (apply) buf!.Insert((int)idx, e);");
+                sb.AppendLine("                    if (apply) { if (buf == null) buf = new " + listOf + "(arr!); buf.Insert((int)idx, e); }");
             else
                 sb.AppendLine($"                    if (apply) o.{f.Name}!.Insert((int)idx, e);");
             sb.AppendLine("                }");
             sb.AppendLine("                else if (op == 2)");
             sb.AppendLine("                {");
             if (f.IsArray)
-                sb.AppendLine("                    if (apply) buf!.RemoveAt((int)idx);");
+                sb.AppendLine("                    if (apply) { if (buf == null) buf = new " + listOf + "(arr!); buf.RemoveAt((int)idx); }");
             else
                 sb.AppendLine($"                    if (apply) o.{f.Name}!.RemoveAt((int)idx);");
             sb.AppendLine("                }");
             sb.AppendLine("            }");
             if (f.IsArray)
-                sb.AppendLine($"            if (apply) o.{f.Name} = buf!.ToArray();");
+                sb.AppendLine($"            if (apply) o.{f.Name} = buf != null ? buf.ToArray() : arr;");
             sb.AppendLine("        }");
             sb.AppendLine();
 
