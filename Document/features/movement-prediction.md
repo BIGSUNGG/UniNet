@@ -18,6 +18,7 @@
 ## 설계
 
 - **`MoveSimulation<TInput, TState>`** (`Package/Runtime/UniNet.Core/Hosting/MoveSimulation.cs`) — 순수 C# 엔진. 고정 스텝 시뮬레이션, 서버 입력 큐(용량 8), 소유 클라 히스토리 링(128 엔트리, seq+입력값+예측 위치+상태 스냅샷 — FR-05 비교 기준), 롤백(서버 상태 blob 복원 → 미승인 입력 재생). `INetworkMoveSimulation` 인터페이스로 컴포넌트에 주입.
+- **`INetworkMoveSimulation.AdoptInput(uint seq, ReadOnlySpan<byte> payload)`** (PERF-002) — 수신 span 을 그대로 넘기는 진입점. **기본 구현(DIM)** 이 배열로 복사한 뒤 기존 `(uint seq, byte[] payload)` 과부하로 위임하므로 서드파티 엔진은 수정 없이 호환되고, `MoveSimulation<,>` 은 span 을 제자리 파싱해 수신 할당 0(절단 페이로드는 기존 malformed 카운터 경로로 거부).
 - **`NetworkTransform`** (`Package/Runtime/UniNet.Unity/NetworkTransform.cs`) — 프레임 어큐뮬레이터로 고정 스텝 구동(서버=권위, 소유 클라=예측+`RpcSubmitMove` 스트림), `(ackSeq, _ackState blob)` OwnerOnly 복제(필드 선언 순서 = 적용 순서), 롤백 트리거(`RollbackThresholdSq`), 텔레포트 재앵커, 리모트 `SnapshotBuffer` 인터폴레이션. `Simulation == null`이면 위치 복제 전용.
 - **`UniNetBlobEnvelope`** (`Package/Runtime/UniNet.Unity/UniNetBlobEnvelope.cs`) — `[Message]` 와이어 봉투(byte[] Data). RPC 입력 파라미터·상태 복제 양쪽에 사용. **UniNet.Unity 소속** — MP 소스젠이 애널라이저 폴더 기준 하위 어셈블리에만 적용되므로.
 - 코덱 계약은 [[features/custom-netserialize|custom-netserialize]]의 정적 Write/Read와 같은 형태.
