@@ -573,6 +573,10 @@ namespace UniNet.Tests
             public void Rollback(uint ackSeq, byte[] serverState, float serverX, float serverY, float serverZ, ref float x, ref float y, ref float z) { }
 
             public void AdoptInput(uint seq, byte[] payload) { Calls++; Last = payload; AdoptedSeq = seq; }
+            public void TickServer(ref float x, ref float y, ref float z) { }
+            public byte[] WriteState() => System.Array.Empty<byte>();
+            public void OnTeleport() { }
+            public void ResetOwnershipStream() { }
         }
 
         [Test]

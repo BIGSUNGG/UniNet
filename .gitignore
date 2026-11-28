@@ -504,3 +504,4 @@ Sandbox-*.log
 /.pi/teams/audit/
 !/.pi/teams/artifacts/
 !/.pi/teams/graphs/
+.pi/teams
