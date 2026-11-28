@@ -133,25 +133,71 @@ namespace UniNet.Tests
             Assert.Contains("Round1GameC", ch.LoadScenes, "송신이 정상화되면 전환이 그대로 진행된다");
         }
 
-        // ── ARCH-004 ──────────────────────────────────────────────────────────────────────────────────────────────
-        // Lifecycle events rethrow the last subscriber fault by contract, and the sweep that kicks unapproved
-        // connections is what raises ClientDisconnected. That throw used to leave Update() and abort the rest of the
-        // frame's server work; the driver now contains the whole block.
+        // ARCH-002 residual — a joiner approved while a transition is in flight receives its join sequence from the
+        // approval path. When that send fails, the entry is rolled back, so no ready report can ever arrive: the
+        // ownership/catch-up/ClientConnected tail and the gate evaluation are stranded forever.
         [Test]
-        public void 서버_틱_블록의_전송_예외는_드라이버_Update를_벗어나지_않는다()
+        public void 조인_씬_송신이_실패한_연결도_승인_꼬리가_실행된다()
         {
             var server = NewServer();
             UniNetEnvironment.SetServer(server);
-            var ch = new ThrowingTimeSyncChannel();
-            server.AttachConnection(ch);
-            server.OnClientVersionDeclared(ch.UniNetConnId, server.ExpectedProtocolVersion ?? "");
+            var player = ReplicationTestSupport.RegisterScene<SpawnablePlayer>(server, "round1-joiner");
+            long connected = 0;
+            string loadedScene = null;
+            server.ClientConnected += id => connected = id;
+            server.AllClientsSceneLoaded += scene => loadedScene = scene;
+            try
+            {
+                Assert.DoesNotThrow(() => server.LoadScene("Round1JoinA"), "참가자 없는 전환은 정상적으로 대기한다");
+
+                var ch = new ThrowingSceneChannel();
+                server.AttachConnection(ch);
+                server.OnClientVersionDeclared(ch.UniNetConnId, server.ExpectedProtocolVersion ?? string.Empty);
+                UniNetEnvironment.PumpMain();   // approval replays the in-flight transition — its only send fails
+
+                Assert.AreEqual(0, ch.LoadScenes.Count, "전제: 조인 씬 송신이 실패했다");
+                Assert.AreEqual(ch.UniNetConnId, connected, "송신이 실패해도 ClientConnected 는 실행된다");
+                Assert.GreaterOrEqual(ch.Replicates.Count + ch.Spawns.Count, 1, "승인 꼬리의 캐치업도 실행된다");
+                Assert.AreEqual("Round1JoinA", loadedScene, "대기할 보고가 없는 연결은 게이트를 영구히 붙잡지 않는다");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(player.gameObject);
+            }
+        }
+
+        // ── ARCH-004 ──────────────────────────────────────────────────────────────────────────────────────────────
+        // The tick block runs three stages (sweep → replicate tick → session sweep + time sync). The contract is
+        // "a fault in one stage must not cancel the following stages", so the injection point is the MIDDLE-stage
+        // entry (a DestroyNotice send raised by the sweep) and the assertion is that the replicate tick still ran.
+        // A single try/catch around the whole block skips both later stages and fails this test.
+        [Test]
+        public void 중간_단계_전송_예외가_뒤_단계를_막지_않는다()
+        {
+            var server = NewServer();
+            UniNetEnvironment.SetServer(server);
+            var doomed = ReplicationTestSupport.RegisterScene<SpawnablePlayer>(server, "round1-doomed");
+            var living = ReplicationTestSupport.RegisterScene<SpawnablePlayer>(server, "round1-living");
+
+            // conn 1's transport fails on the destroy notice, conn 2 is a healthy recorder
+            var bomb = new ThrowingDestroyChannel();
+            server.AttachConnection(bomb);
+            server.OnClientVersionDeclared(bomb.UniNetConnId, server.ExpectedProtocolVersion ?? "");
+            var observer = AttachApproved(server);
             UniNetEnvironment.PumpMain();
             Assert.IsTrue(server.SnapshotConnections()[0].VersionApproved, "전제: 승인된 연결");
+            bomb.Clear();
+            observer.Clear();
+
+            // SweepDestroyed detects the vanished instance and broadcasts its destruction; the delta makes the tick observable
+            UnityEngine.Object.DestroyImmediate(doomed.gameObject);
+            living.Score = 42;
 
             var driverType = typeof(NetworkBehaviour).Assembly.GetType("UniNet.Unity.UniNetDriver");
             Assert.IsNotNull(driverType, "UniNetDriver 타입을 찾지 못했다");
-            // 시계 브로드캐스트는 1초 간격이라 정적 스케줄을 되감아 이번 프레임에 확실히 실행시킨다
+            // the time-sync stage runs once per second and the fault log keeps a 5 s throttle — rewind both statics
             driverType.GetField("_nextTimeSync", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, 0.0);
+            driverType.GetField("_nextFaultLog", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, 0.0);
 
             var go = new GameObject("round1-driver");
             try

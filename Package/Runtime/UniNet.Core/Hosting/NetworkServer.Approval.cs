@@ -67,7 +67,18 @@ namespace UniNet.Core.Hosting
                     conn.SceneLoadSent = true;
                     SendLoadSceneOrRollback(conn, scene, mode);   // ARCH-002 — a failed send must not leave the attach tail awaiting a report that can never come
                 }
-                return;   // the reassignment/catch-up/ClientConnected tail runs on the LAST ready report (RunPostSceneReady)
+                // ARCH-002 residual — when EVERY join send failed, this connection awaits nothing, so no ready report can
+                // ever release the tail below (ownership reassignment, catch-up, ClientConnected would never run). Drain it
+                // here instead, then evaluate the gate — the failed connection is no longer keeping it open. A partially
+                // failed sequence keeps the hold: the scenes that did reach the wire still report.
+                if (conn.PendingScenes.Count == 0)
+                {
+                    bool notifyConnected = conn.CatchupHeld;
+                    conn.CatchupHeld = false;
+                    try { RunPostSceneReady(conn, notifyConnected); }
+                    finally { CheckSceneGate(); }   // a throwing tail must not strand the transition either
+                }
+                return;   // the reassignment/catch-up/ClientConnected tail runs here (all sends failed) or on the LAST ready report
             }
             RunPostSceneReady(conn, true);
         }
