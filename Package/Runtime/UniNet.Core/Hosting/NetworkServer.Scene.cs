@@ -92,6 +92,7 @@ namespace UniNet.Core.Hosting
 
             _pendingScene = sceneName;
             _pendingSceneMode = mode;
+            bool rolledBack = false;   // ARCH-002 — only a rolled-back entry can leave the gate with nobody to wait for
             foreach (var conn in SnapshotConnections())
             {
                 System.Threading.Interlocked.Increment(ref conn.SceneLoadGeneration);
@@ -101,9 +102,12 @@ namespace UniNet.Core.Hosting
                     conn.PendingScenes.Clear();   // r1-1 — a Replace supersedes THIS connection's awaited set too: the old scenes never load (or report) after the world is replaced — leaving them pending would strand the gate forever
                 conn.AddPendingScene(sceneName);   // SCN-002 + r1-1 per-entry generation — hold game data until the ready report
                 conn.SceneLoadSent = true;
-                SendLoadSceneOrRollback(conn, sceneName, mode);
+                rolledBack |= SendLoadSceneOrRollback(conn, sceneName, mode);
             }
-            CheckSceneGate();   // ARCH-002 — nobody left to wait for (no live approved connection, or every send just failed) must complete, not wedge the next transition
+            // A connection that never received the instruction can never report it, so its rollback may have been the only
+            // thing keeping the gate open — complete the transition instead of wedging the next one. NOT called when nothing
+            // failed: a transition with no participants yet stays legitimately pending (late joiners must still catch up).
+            if (rolledBack) CheckSceneGate();
         }
 
         /// <summary>
@@ -112,11 +116,12 @@ namespace UniNet.Core.Hosting
         /// forever and every later transition throws "another transition is in flight". The fault is logged via LogFault; the
         /// connection's own disconnect sweep owns whatever happens to the transport.
         /// </summary>
-        private void SendLoadSceneOrRollback(ServerConnection conn, string sceneName, SceneLoadMode mode)
+        private bool SendLoadSceneOrRollback(ServerConnection conn, string sceneName, SceneLoadMode mode)
         {
             try
             {
                 conn.Channel.SendLoadScene(sceneName, mode);   // wire 11
+                return false;
             }
             catch (Exception ex)
             {
@@ -124,6 +129,7 @@ namespace UniNet.Core.Hosting
                 if (idx >= 0) conn.PendingScenes.RemoveAt(idx);
                 if (conn.PendingScenes.Count == 0) conn.SceneLoadSent = false;   // SCN-003 — nothing awaits this connection any more
                 UniNetEnvironment.LogFault(ex);
+                return true;
             }
         }
 

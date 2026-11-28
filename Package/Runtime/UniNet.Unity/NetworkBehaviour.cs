@@ -234,6 +234,17 @@ namespace UniNet.Unity
             return registered;
         }
 
+        /// <summary>ARCH-003 — retires every object's client registration without detaching the published client: a
+        /// connect that failed keeps its <see cref="NetworkClient"/> (the next attempt resumes with its session token and
+        /// the generation swap purges its dynamic mirrors), but <see cref="IsClient"/> must not report a session that
+        /// never connected. Stamp generation 0 so no live generation can match until the next register pass.</summary>
+        internal static void RetireClientRegistrations()
+        {
+            foreach (var comps in CollectSceneObjects())
+                for (int i = 0; i < comps.Length; i++)
+                    comps[i]._registeredClientGen = 0;
+        }
+
         /// <summary>Groups the scene's NetworkBehaviours by GameObject (GetComponents order = slot order).
         /// Objects carrying a dynamic netId are leftovers of a previous server session — registering them as
         /// scene objects would collide with the new session's dynamic id space and let stale tokens pass gates.</summary>

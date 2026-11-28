@@ -6,6 +6,7 @@ using UniNet.Core;
 using UniNet.Core.Hosting;
 using UniNet.Unity;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace UniNet.Tests
 {
@@ -137,32 +138,49 @@ namespace UniNet.Tests
         // connections is what raises ClientDisconnected. That throw used to leave Update() and abort the rest of the
         // frame's server work; the driver now contains the whole block.
         [Test]
-        public void 구독자_예외는_드라이버_Update를_벗어나지_않는다()
+        public void 서버_틱_블록의_전송_예외는_드라이버_Update를_벗어나지_않는다()
         {
             var server = NewServer();
             UniNetEnvironment.SetServer(server);
-            var ch = new RecordingChannel();
-            server.AttachConnection(ch);          // 승인 전 — 스윕 대상
-            UniNetEnvironment.PumpMain();         // Welcome 디스패치 → AttachedAtClock 스탬프
-            var conn = server.SnapshotConnections()[0];
-            conn.AttachedAtClock = -1e9;          // 스윕 창을 확실히 지나게 한다 (테스트 전용 스탬프)
-            server.ClientDisconnected += _ => throw new InvalidOperationException("subscriber boom");
+            var ch = new ThrowingTimeSyncChannel();
+            server.AttachConnection(ch);
+            server.OnClientVersionDeclared(ch.UniNetConnId, server.ExpectedProtocolVersion ?? "");
+            UniNetEnvironment.PumpMain();
+            Assert.IsTrue(server.SnapshotConnections()[0].VersionApproved, "전제: 승인된 연결");
+
+            var driverType = typeof(NetworkBehaviour).Assembly.GetType("UniNet.Unity.UniNetDriver");
+            Assert.IsNotNull(driverType, "UniNetDriver 타입을 찾지 못했다");
+            // 시계 브로드캐스트는 1초 간격이라 정적 스케줄을 되감아 이번 프레임에 확실히 실행시킨다
+            driverType.GetField("_nextTimeSync", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, 0.0);
 
             var go = new GameObject("round1-driver");
             try
             {
-                var driverType = typeof(NetworkBehaviour).Assembly.GetType("UniNet.Unity.UniNetDriver");
-                Assert.IsNotNull(driverType, "UniNetDriver 타입을 찾지 못했다");
                 var driver = go.AddComponent(driverType);
                 var update = driverType.GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
                 Assert.IsNotNull(update, "UniNetDriver.Update 를 찾지 못했다");
 
-                Assert.DoesNotThrow(() => update.Invoke(driver, null), "구독자 예외가 Update 를 벗어나면 안 된다");
-                Assert.IsTrue(conn.Disconnected, "스윕은 여전히 수행된다");
+                // the send throws at the end of the tick block (UniNetDriver.BroadcastTimeSync → wire 9): before ARCH-004
+                // that exception left Update() and aborted the frame's remaining work
+                // the guard logs the contained fault — declare it so the framework does not treat the log as a failure
+                LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("time sync transport boom"));
+                Assert.DoesNotThrow(() => update.Invoke(driver, null), "전송 예외가 Update 를 벗어나면 안 된다");
+                Assert.AreEqual(1, ch.TimeSyncAttempts, "예외는 실제 전송 시도에서 났다 (가드가 삼킨 것이 아니다)");
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
+        /// <summary>Recording channel whose time-sync send fails like a dead transport (ARCH-004 injection).</summary>
+        private sealed class ThrowingTimeSyncChannel : RecordingChannel, IUniNetSystemChannel
+        {
+            internal int TimeSyncAttempts;
+            void IUniNetSystemChannel.SendTimeSync(double serverTime)
+            {
+                TimeSyncAttempts++;
+                throw new InvalidOperationException("time sync transport boom");
             }
         }
 

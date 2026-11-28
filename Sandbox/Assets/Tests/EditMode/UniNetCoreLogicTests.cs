@@ -1,4 +1,3 @@
-using System;
 using DRPC;
 using DRPC.Shared.Network;
 using NUnit.Framework;
@@ -49,7 +48,7 @@ namespace UniNet.Tests
         public void 널_채널_부착은_인자_이름을_담은_ArgumentNullException으로_거부된다()
         {
             var server = new NetworkServer();
-            var ex = Assert.Throws<ArgumentNullException>(() => server.AttachConnection(null));
+            var ex = Assert.Throws<System.ArgumentNullException>(() => server.AttachConnection(null));
             Assert.AreEqual("channel", ex.ParamName, "공개 API 계약 — 매개변수 이름이 담긴 예외 (NRE 아님)");
             Assert.AreEqual(0, server.SnapshotConnections().Count, "거부된 부착은 레지스트리를 오염시키지 않는다");
         }

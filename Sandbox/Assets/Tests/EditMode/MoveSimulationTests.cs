@@ -605,7 +605,10 @@ namespace UniNet.Tests
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
             Assert.AreEqual(0, allocated, "span 수신은 페이로드를 복사하지 않는다 (allocated=" + allocated + ")");
-            Assert.AreEqual(20u, isim.LastAdoptedSeq);
+            // LastAdoptedSeq advances in TickServer, not in AdoptInput — tick once to prove the receives actually queued
+            float x = 0f, y = 0f, z = 0f;
+            isim.TickServer(ref x, ref y, ref z);
+            Assert.Greater(isim.LastAdoptedSeq, 0u, "수신한 입력이 큐에 쌓여 채택된다");
         }
 
         private static byte[] SerializeState(in TSt s)

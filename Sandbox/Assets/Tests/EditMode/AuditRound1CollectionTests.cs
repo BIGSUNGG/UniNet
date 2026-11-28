@@ -62,6 +62,21 @@ namespace UniNet.Tests
             return bytes;
         }
 
+        // ref struct readers cannot be captured by a lambda, so the assertion path is spelled out here
+        private static bool ApplyDeltaThrows(UniNetReplicationHandler handler, object target, byte[] delta)
+        {
+            var reader = new MessageBufferReader(delta);
+            try
+            {
+                handler.ApplyDelta(target, ref reader);
+                return false;
+            }
+            catch (InvalidDataException)
+            {
+                return true;
+            }
+        }
+
         [Test]
         public void 배열_델타의_범위밖_인덱스는_InvalidDataException으로_거부되고_컬렉션은_그대로다()
         {
@@ -76,8 +91,7 @@ namespace UniNet.Tests
                 // so the trailing byte is deliberately garbage (the old code read the element first and then threw
                 // an ArgumentOutOfRangeException out of List/array indexing)
                 var forged = Delta(MaskNames, OneOp(0, 0xFFFF, 0xFF));
-                var reader = new MessageBufferReader(forged);
-                Assert.Throws<InvalidDataException>(() => handler.ApplyDelta(tank, ref reader));
+                Assert.IsTrue(ApplyDeltaThrows(handler, tank, forged), "범위밖 Set 은 InvalidDataException 으로 거부된다");
 
                 Assert.AreEqual(3, tank.Names.Length, "거부된 델타는 배열 길이를 바꾸지 않는다");
                 CollectionAssert.AreEqual(new[] { "a", "b", "c" }, tank.Names, "거부된 델타는 내용을 바꾸지 않는다");
@@ -99,14 +113,12 @@ namespace UniNet.Tests
                 var handler = UniNetTypeRegistry.Find(typeof(FastArrayTank));
 
                 var forgedRemove = Delta(MaskNames, OneOp(2, 7));   // RemoveAt(7) on a 1-element array
-                var r1 = new MessageBufferReader(forgedRemove);
-                Assert.Throws<InvalidDataException>(() => handler.ApplyDelta(tank, ref r1));
+                Assert.IsTrue(ApplyDeltaThrows(handler, tank, forgedRemove), "범위밖 RemoveAt 은 거부된다");
                 Assert.AreEqual(1, tank.Names.Length, "거부된 RemoveAt은 길이를 유지한다");
 
                 // Insert may append (idx == count) but never skip a slot: idx 2 on a 1-element list is forged
                 var forgedInsert = Delta(MaskScores, OneOp(1, 2, 0, 0, 0, 0));
-                var r2 = new MessageBufferReader(forgedInsert);
-                Assert.Throws<InvalidDataException>(() => handler.ApplyDelta(tank, ref r2));
+                Assert.IsTrue(ApplyDeltaThrows(handler, tank, forgedInsert), "범위밖 Insert 는 거부된다");
                 CollectionAssert.AreEqual(new[] { 5 }, tank.Scores, "거부된 Insert는 List를 바꾸지 않는다");
 
                 // the append boundary stays legal: idx == count

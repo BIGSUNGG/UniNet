@@ -16,7 +16,7 @@ namespace UniNet.Tests
         /// <summary>Release switch read by the Validate gate (the test resolves it to un-park the dispatch).</summary>
         public TaskCompletionSource<bool> Gate = new();
 
-        [ServerRpc]
+        [ServerRpc(Validate = true)]
         internal partial void RpcPunch(int amount);
 
         private async Task<bool> RpcPunch_Validate(int amount)
