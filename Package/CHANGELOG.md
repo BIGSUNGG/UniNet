@@ -1,3 +1,28 @@
+## 0.26.0
+
+**Round 1 audit — security, performance, structure hardening plus sibling-package refresh (wire formats unchanged; no client migration).**
+
+### Fixed
+
+- **Reconnect after an unapproved connect attempt (SEC-001)** — an unapproved connection no longer consumes the grace/retry window, so the client can retry and rejoin. Regression test plus a live `RECONNECT` pass in the two-process smoke.
+- **Collection delta index validation (SEC-002)** — generated `Set`/`Insert`/`RemoveAt` readers now bounds-check the wire index before touching the target collection and throw `InvalidDataException` instead of corrupting state or throwing `ArgumentOutOfRangeException` from an attacker-controlled index.
+- **`AttachConnection(null)` (SEC-003)** — throws `ArgumentNullException` immediately instead of an NRE later on a background thread.
+- **Ownership TOCTOU in generated validation RPCs (ARCH-001)** — ownership is re-checked after `await Validate(...)`, so an ownership transfer during validation prevents the implementation from running.
+- **Scene transition stuck after a failed send (ARCH-002)** — the pending scene is released only for the failed connection, and a failed join now still runs the approval tail instead of being stranded.
+- **`IsClient` stayed true after a failed connect (ARCH-003)** — registration generation is invalidated on failure, so `IsClient` reports false; the published `NetworkClient` is kept for resume/diagnostics.
+- **One faulty stage aborted the whole server frame (ARCH-004)** — the server update block is split into `SweepDestroyed`, `TickReplication` and `SessionSweep+TimeSync` stages, each with its own throttled guard that logs the failing stage name.
+
+### Performance
+
+- **Receive path no longer copies the payload (PERF-001)** — `ReadBytes(...).ToArray()` replaced by an offset/length slice; the receiver interval is allocation-free (measured with `GC.GetAllocatedBytesForCurrentThread`).
+- **`NetworkTransform` reads received state from the frame slice (PERF-002)** — new `INetworkMoveSimulation.AdoptInput(uint, ReadOnlySpan<byte>)` with a default implementation, so third-party simulations keep working.
+- **Collection deltas apply in place (PERF-003)** — length-preserving array deltas update the existing array; only `Insert`/`RemoveAt`/`Clear` promote to a `List`.
+
+### Changed
+
+- **Sibling packages refreshed** — vendored DLLs now match `MessageProtocol` 3.2.2, `Communication.*` 2.8.0 and `DRPC.*` 3.7.0 (assembly `ProductVersion` carries each release commit).
+- **Documented thread contract (ARCH-005)** — `UniNetTypeRegistry` states its cross-thread usage; behaviour unchanged.
+
 ## 0.25.0
 
 **Pre-auth system-wire hardening (generator 0.3.1; wire formats unchanged — no client update required).**
