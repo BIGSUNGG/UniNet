@@ -112,6 +112,33 @@ namespace UniNet.Tests
             }
         }
 
+        // ── ARCH-003 ──────────────────────────────────────────────────────────────────────────────────────────────
+        // The ClientAsync failure path keeps the published NetworkClient (session resume, diagnostics) and only retires
+        // the registration generation. The observable contract is IsClient: false after the retire, true after re-register.
+        // No transport is involved, so the old "needs a real connection rejection" exemption no longer applies.
+        [Test]
+        public void 실패_정리는_등록_세대를_무효화하고_재등록은_다시_각인된다()
+        {
+            var go = new GameObject("round1-retire");
+            var player = go.AddComponent<SpawnablePlayer>();
+            try
+            {
+                UniNetEnvironment.SetClient(new NetworkClient());
+                Assert.GreaterOrEqual(NetworkBehaviour.RegisterAllToClient(), 1, "전제: 씬 오브젝트가 클라이언트에 등록됐다");
+                Assert.IsTrue(player.IsClient, "전제: 등록된 컴포넌트는 클라이언트다");
+
+                NetworkBehaviour.RetireClientRegistrations();   // the failure-path cleanup under test
+                Assert.IsFalse(player.IsClient, "등록 세대 무효화 — 게시된 NetworkClient 는 남아 있어도 IsClient 는 false");
+
+                Assert.GreaterOrEqual(NetworkBehaviour.RegisterAllToClient(), 1, "재등록 — 다음 세션의 씬 로드 경로");
+                Assert.IsTrue(player.IsClient, "세대 재각인 — 재등록된 컴포넌트는 다시 클라이언트다");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
         // ── ARCH-002 ──────────────────────────────────────────────────────────────────────────────────────────────
         // A load-scene send that throws used to leave the awaited entry behind, so the pending scene never cleared and
         // every later transition threw "another transition is in flight".
