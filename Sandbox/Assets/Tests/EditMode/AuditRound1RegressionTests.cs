@@ -132,6 +132,40 @@ namespace UniNet.Tests
             Assert.Contains("Round1GameC", ch.LoadScenes, "송신이 정상화되면 전환이 그대로 진행된다");
         }
 
+        // ── ARCH-004 ──────────────────────────────────────────────────────────────────────────────────────────────
+        // Lifecycle events rethrow the last subscriber fault by contract, and the sweep that kicks unapproved
+        // connections is what raises ClientDisconnected. That throw used to leave Update() and abort the rest of the
+        // frame's server work; the driver now contains the whole block.
+        [Test]
+        public void 구독자_예외는_드라이버_Update를_벗어나지_않는다()
+        {
+            var server = NewServer();
+            UniNetEnvironment.SetServer(server);
+            var ch = new RecordingChannel();
+            server.AttachConnection(ch);          // 승인 전 — 스윕 대상
+            UniNetEnvironment.PumpMain();         // Welcome 디스패치 → AttachedAtClock 스탬프
+            var conn = server.SnapshotConnections()[0];
+            conn.AttachedAtClock = -1e9;          // 스윕 창을 확실히 지나게 한다 (테스트 전용 스탬프)
+            server.ClientDisconnected += _ => throw new InvalidOperationException("subscriber boom");
+
+            var go = new GameObject("round1-driver");
+            try
+            {
+                var driverType = typeof(NetworkBehaviour).Assembly.GetType("UniNet.Unity.UniNetDriver");
+                Assert.IsNotNull(driverType, "UniNetDriver 타입을 찾지 못했다");
+                var driver = go.AddComponent(driverType);
+                var update = driverType.GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.IsNotNull(update, "UniNetDriver.Update 를 찾지 못했다");
+
+                Assert.DoesNotThrow(() => update.Invoke(driver, null), "구독자 예외가 Update 를 벗어나면 안 된다");
+                Assert.IsTrue(conn.Disconnected, "스윕은 여전히 수행된다");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
         /// <summary>Recording channel whose load-scene send can fail like a dead transport.</summary>
         private sealed class ThrowingSceneChannel : RecordingChannel, IUniNetSystemChannel
         {

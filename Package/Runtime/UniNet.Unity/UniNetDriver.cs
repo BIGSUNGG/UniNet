@@ -79,18 +79,27 @@ namespace UniNet.Unity
             var server = UniNetEnvironment.Server;
             if (server != null)
             {
-                var objects = server.SnapshotObjects();   // once per frame — shared by the sweep and the tick (avoids a second copy)
-                var alive = SweepDestroyed(server, objects);   // drop destroyed entries and tick only the living ones
-                RecordRewindHistory(alive, Time.unscaledTimeAsDouble);   // P4 — record positions for rewind-tracked objects
-                server.TickReplication(alive, Time.unscaledTimeAsDouble);
-                server.SweepGraceSessions(Time.unscaledTimeAsDouble);   // ADR-0034 — expire grace sessions   // feed the real clock — activates P3 rate and starvation policies
-                server.SweepUnapprovedConnections(Time.unscaledTimeAsDouble);   // CON-001 — kick undeclared connections at the same cadence
-                BroadcastTimeSync(server, Time.unscaledTimeAsDouble);   // P4 — time sync (once per second)
+                // ARCH-004 — RaiseLifecycle deliberately rethrows the last subscriber's exception (its documented contract)
+                // and a transport send can throw: both reach the sweep/tick below. Escaping Update() aborts the rest of the
+                // frame's work and skips the next frame's timing work, so this phase gets the same guard as the pump above.
+                // Throttled (5 s) because a fault that repeats every frame would otherwise flood the console.
+                try
+                {
+                    var objects = server.SnapshotObjects();   // once per frame — shared by the sweep and the tick (avoids a second copy)
+                    var alive = SweepDestroyed(server, objects);   // drop destroyed entries and tick only the living ones
+                    RecordRewindHistory(alive, Time.unscaledTimeAsDouble);   // P4 — record positions for rewind-tracked objects
+                    server.TickReplication(alive, Time.unscaledTimeAsDouble);
+                    server.SweepGraceSessions(Time.unscaledTimeAsDouble);   // ADR-0034 — expire grace sessions   // feed the real clock — activates P3 rate and starvation policies
+                    server.SweepUnapprovedConnections(Time.unscaledTimeAsDouble);   // CON-001 — kick undeclared connections at the same cadence
+                    BroadcastTimeSync(server, Time.unscaledTimeAsDouble);   // P4 — time sync (once per second)
+                }
+                catch (Exception e) { LogThrottledFault(e); }
             }
 
             // REC-001 — resume retry cadence: while a SessionNotFound retry window is armed (wire 14), re-send the
             // resume request at 0.5 s intervals until the window closes or a terminal result arrives
-            UniNetEnvironment.Client?.TickResumeRetry();
+            try { UniNetEnvironment.Client?.TickResumeRetry(); }
+            catch (Exception e) { LogThrottledFault(e); }   // ARCH-004 — same boundary as the server block
 
             // ADR-0029 — client RTT probe: ping once per second while connected; the generated server hub echoes it
             // (wire 9) and the client handler EMA-smooths the round trip into NetworkClient.RoundTripTimeMs.
@@ -111,6 +120,20 @@ namespace UniNet.Unity
                 finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)
                 UniNetEnvironment.ClientSender.UniNetSend(global::UniNet.Core.Hosting.UniNetWireIds.RttPing, probe, global::DRPC.RpcDeliveryMode.ReliableOrdered);
             }
+        }
+
+        private static double _nextFaultLog;   // ARCH-004 — 5 s throttle, same cadence as the Core fault loggers
+
+        /// <summary>
+        /// Logs a per-frame fault at most once per 5 s — the fault itself is never silently dropped (no counter here), but a
+        /// fault that repeats every frame must not flood the console.
+        /// </summary>
+        private static void LogThrottledFault(Exception e)
+        {
+            double now = StopwatchElapsedSeconds();
+            if (now < _nextFaultLog) return;
+            _nextFaultLog = now + 5.0;
+            Debug.LogException(e);
         }
 
         /// <summary>Monotonic thread-safe clock (ADR-0029 RTT probe domain) — Stopwatch-based, independent of Unity's main-thread-only clocks.</summary>
