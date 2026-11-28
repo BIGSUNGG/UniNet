@@ -160,27 +160,43 @@ namespace UniNet.Tests
                 var update = driverType.GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
                 Assert.IsNotNull(update, "UniNetDriver.Update 를 찾지 못했다");
 
-                // the send throws at the end of the tick block (UniNetDriver.BroadcastTimeSync → wire 9): before ARCH-004
-                // that exception left Update() and aborted the frame's remaining work
-                // the guard logs the contained fault — declare it so the framework does not treat the log as a failure
-                LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("time sync transport boom"));
-                Assert.DoesNotThrow(() => update.Invoke(driver, null), "전송 예외가 Update 를 벗어나면 안 된다");
-                Assert.AreEqual(1, ch.TimeSyncAttempts, "예외는 실제 전송 시도에서 났다 (가드가 삼킨 것이 아니다)");
+                // The fault is logged ONCE (5 s throttle). Unity's logMESSAGE carries the inner exception text; the
+                // stage name we require for diagnostics lands in the logged stack chain, so collect and assert it there.
+                var faults = new System.Collections.Generic.List<string>();
+                Application.LogCallback collect = (_, stack, type) => { if (type == LogType.Exception) faults.Add(stack); };
+                Application.logMessageReceived += collect;
+                try
+                {
+                    LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("destroy transport boom"));
+                    Assert.DoesNotThrow(() => update.Invoke(driver, null), "전송 예외가 Update 를 벗어나면 안 된다");
+                }
+                finally
+                {
+                    Application.logMessageReceived -= collect;
+                }
+
+                Assert.AreEqual(1, bomb.DestroyAttempts, "예외는 실제 DestroyNotice 전송에서 났다 (가드가 삼킨 것이 아니다)");
+                Assert.AreEqual(1, faults.Count, "스로틀 로그 1건 — 조용한 실패도, 중복 로그도 아니다");
+                StringAssert.Contains("SweepDestroyed", faults[0], "스로틀 로그가 실패 단계 이름을 남긴다 (단계명 없는 로그는 진단 불가)");
+                Assert.GreaterOrEqual(observer.Replicates.Count, 1,
+                    "sweep 단계가 던져도 TickReplication 단계는 실행된다 — 전체 블록 단일 catch 로 되돌리면 0건");
+                Assert.GreaterOrEqual(observer.TimeSyncs.Count, 1, "마지막 단계(세션 정리 + 시계 브로드캐스트)도 실행된다");
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(go);
+                if (living != null) UnityEngine.Object.DestroyImmediate(living.gameObject);
             }
         }
 
-        /// <summary>Recording channel whose time-sync send fails like a dead transport (ARCH-004 injection).</summary>
-        private sealed class ThrowingTimeSyncChannel : RecordingChannel, IUniNetSystemChannel
+        /// <summary>Recording channel whose DestroyNotice send fails like a dead transport (ARCH-004 mid-stage injection).</summary>
+        private sealed class ThrowingDestroyChannel : RecordingChannel
         {
-            internal int TimeSyncAttempts;
-            void IUniNetSystemChannel.SendTimeSync(double serverTime)
+            internal int DestroyAttempts;
+            public override void SendDestroy(ulong netId)
             {
-                TimeSyncAttempts++;
-                throw new InvalidOperationException("time sync transport boom");
+                DestroyAttempts++;
+                throw new InvalidOperationException("destroy transport boom");
             }
         }
 

@@ -79,27 +79,38 @@ namespace UniNet.Unity
             var server = UniNetEnvironment.Server;
             if (server != null)
             {
-                // ARCH-004 — RaiseLifecycle deliberately rethrows the last subscriber's exception (its documented contract)
-                // and a transport send can throw: both reach the sweep/tick below. Escaping Update() aborts the rest of the
-                // frame's work and skips the next frame's timing work, so this phase gets the same guard as the pump above.
-                // Throttled (5 s) because a fault that repeats every frame would otherwise flood the console.
+                // ARCH-004 — a transport send throws: RaiseLifecycle deliberately rethrows the last subscriber's exception
+                // (its documented contract) and channel sends can fail. Escaping Update() skipped the rest of the frame's
+                // server work, so each stage below carries its own guard: a fault in one stage must not cancel the next.
+                // The guards log the failing stage name (throttled 5 s) — a silent stage is indistinguishable from a stage
+                // that had nothing to do.
+                IReadOnlyList<(ulong NetId, NetworkServer.ServerObjectEntry Entry)> objects = Array.Empty<(ulong, NetworkServer.ServerObjectEntry)>();
+                List<(ulong NetId, NetworkServer.ServerObjectEntry Entry)> alive = null;
                 try
                 {
-                    var objects = server.SnapshotObjects();   // once per frame — shared by the sweep and the tick (avoids a second copy)
-                    var alive = SweepDestroyed(server, objects);   // drop destroyed entries and tick only the living ones
+                    objects = server.SnapshotObjects();   // once per frame — shared by the sweep and the tick (avoids a second copy)
+                    alive = SweepDestroyed(server, objects);   // drop destroyed entries and tick only the living ones
                     RecordRewindHistory(alive, Time.unscaledTimeAsDouble);   // P4 — record positions for rewind-tracked objects
-                    server.TickReplication(alive, Time.unscaledTimeAsDouble);
-                    server.SweepGraceSessions(Time.unscaledTimeAsDouble);   // ADR-0034 — expire grace sessions   // feed the real clock — activates P3 rate and starvation policies
+                }
+                catch (Exception e) { LogThrottledFault("SweepDestroyed", e); }
+
+                // A sweep fault leaves the surviving list partial (or null); the raw snapshot restores the tick's full input.
+                try { server.TickReplication(alive ?? objects, Time.unscaledTimeAsDouble); }
+                catch (Exception e) { LogThrottledFault("TickReplication", e); }
+
+                try
+                {
+                    server.SweepGraceSessions(Time.unscaledTimeAsDouble);   // ADR-0034 — expire grace sessions
                     server.SweepUnapprovedConnections(Time.unscaledTimeAsDouble);   // CON-001 — kick undeclared connections at the same cadence
                     BroadcastTimeSync(server, Time.unscaledTimeAsDouble);   // P4 — time sync (once per second)
                 }
-                catch (Exception e) { LogThrottledFault(e); }
+                catch (Exception e) { LogThrottledFault("SessionSweep+TimeSync", e); }
             }
 
             // REC-001 — resume retry cadence: while a SessionNotFound retry window is armed (wire 14), re-send the
             // resume request at 0.5 s intervals until the window closes or a terminal result arrives
             try { UniNetEnvironment.Client?.TickResumeRetry(); }
-            catch (Exception e) { LogThrottledFault(e); }   // ARCH-004 — same boundary as the server block
+            catch (Exception e) { LogThrottledFault("TickResumeRetry", e); }   // ARCH-004 — same boundary as the server block
 
             // ADR-0029 — client RTT probe: ping once per second while connected; the generated server hub echoes it
             // (wire 9) and the client handler EMA-smooths the round trip into NetworkClient.RoundTripTimeMs.
@@ -126,14 +137,15 @@ namespace UniNet.Unity
 
         /// <summary>
         /// Logs a per-frame fault at most once per 5 s — the fault itself is never silently dropped (no counter here), but a
-        /// fault that repeats every frame must not flood the console.
+        /// fault that repeats every frame must not flood the console. The stage name rides the message so the throttled
+        /// window names which stage died (the inner exception keeps the original stack).
         /// </summary>
-        private static void LogThrottledFault(Exception e)
+        private static void LogThrottledFault(string stage, Exception e)
         {
             double now = StopwatchElapsedSeconds();
             if (now < _nextFaultLog) return;
             _nextFaultLog = now + 5.0;
-            Debug.LogException(e);
+            Debug.LogException(new InvalidOperationException($"[UniNet] '{stage}' 단계 예외 — 나머지 단계는 계속 실행된다", e));
         }
 
         /// <summary>Monotonic thread-safe clock (ADR-0029 RTT probe domain) — Stopwatch-based, independent of Unity's main-thread-only clocks.</summary>
