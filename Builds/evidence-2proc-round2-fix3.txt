@@ -1,0 +1,12 @@
+# 2프로세스 스모크 — bash Builds/run2proc.sh 실행 원본 (2026-11-29, 라운드 2 재리뷰 N4 후, 커밋 662cb30)
+# 원본 실행 출력: C:/Projects/DS/.crew/logs/r2d-2proc.log (스크립트 stdout). Unity 로그 Builds/2proc-client.log·2proc-server.log 는 gitignore 대상이라 커밋하지 않는다.
+# [FAIL] 0건 (client 로그 0, server 로그 0).
+[UNINET-2PROC] DYNAMIC-SPAWN-DESTROY PASS — 캐치업/브로드캐스트/조건부(OwnerOnly·SkipOwner·InitialOnly)/파괴
+[UNINET-2PROC] MULTI-COMPONENT PASS — 다중 서브 스폰/슬롯/서브별 델타/파괴
+[UNINET-2PROC] SERIALIZATION PASS — 양자화 위치(Vector3+구조체) + 배열 요소 델타(삭제·삽입·append)
+[UNINET-2PROC] OWNERSHIP-TRANSFER PASS — SetOwner 해제·재부여가 클라에 전파됨 (ADR-0030)
+[UNINET-2PROC] KICK-REASON PASS — 서버 킥 사유가 클라에 전달됨
+[UNINET-2PROC] VERSION-MISMATCH PASS — 버전 불일치 클라가 사유와 함께 거부됨
+[UNINET-2PROC] RECONNECT PASS — 소유권 재부착 (ADR-0034)
+[UNINET-2PROC] SCENE-TRANSITION PASS — 씬 전환 브로드캐스트 수신 (ADR-0035)
+CLIENT_EXIT=0 SERVER_EXIT=0
