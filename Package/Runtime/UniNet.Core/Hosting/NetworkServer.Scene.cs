@@ -101,7 +101,29 @@ namespace UniNet.Core.Hosting
                     conn.PendingScenes.Clear();   // r1-1 — a Replace supersedes THIS connection's awaited set too: the old scenes never load (or report) after the world is replaced — leaving them pending would strand the gate forever
                 conn.AddPendingScene(sceneName);   // SCN-002 + r1-1 per-entry generation — hold game data until the ready report
                 conn.SceneLoadSent = true;
+                SendLoadSceneOrRollback(conn, sceneName, mode);
+            }
+            CheckSceneGate();   // ARCH-002 — nobody left to wait for (no live approved connection, or every send just failed) must complete, not wedge the next transition
+        }
+
+        /// <summary>
+        /// Sends wire 11 and, when the transport throws, undoes this connection's awaited entry. ARCH-002 — the ready report
+        /// for a scene that never reached the wire can never arrive, so leaving the entry behind pins <c>_pendingScene</c>
+        /// forever and every later transition throws "another transition is in flight". The fault is logged via LogFault; the
+        /// connection's own disconnect sweep owns whatever happens to the transport.
+        /// </summary>
+        private void SendLoadSceneOrRollback(ServerConnection conn, string sceneName, SceneLoadMode mode)
+        {
+            try
+            {
                 conn.Channel.SendLoadScene(sceneName, mode);   // wire 11
+            }
+            catch (Exception ex)
+            {
+                int idx = conn.IndexOfPendingScene(sceneName);
+                if (idx >= 0) conn.PendingScenes.RemoveAt(idx);
+                if (conn.PendingScenes.Count == 0) conn.SceneLoadSent = false;   // SCN-003 — nothing awaits this connection any more
+                UniNetEnvironment.LogFault(ex);
             }
         }
 

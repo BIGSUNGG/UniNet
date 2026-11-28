@@ -65,7 +65,7 @@ namespace UniNet.Core.Hosting
                 {
                     conn.AddPendingScene(scene);   // per-entry generation — later sends never invalidate earlier scenes' reports (r1-1)
                     conn.SceneLoadSent = true;
-                    conn.Channel.SendLoadScene(scene, mode);
+                    SendLoadSceneOrRollback(conn, scene, mode);   // ARCH-002 — a failed send must not leave the attach tail awaiting a report that can never come
                 }
                 return;   // the reassignment/catch-up/ClientConnected tail runs on the LAST ready report (RunPostSceneReady)
             }
