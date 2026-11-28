@@ -48,6 +48,12 @@ namespace UniNet.Core.Hosting
                 blob = w.ToArray();
             }
             finally { w.Dispose(); }
+            if (NetworkProfiling.Enabled)
+            {
+                // F09 — the blob itself is already counted once by the profiler channel, so this only fills the per-object
+                // table (state bytes of each object).
+                foreach (var e in batch.Entries) NetworkProfiling.OnBatchEntry(e.NetId, e.Payload.Length);
+            }
             batch.Clear();
             channel.SendReplicateBatch(blob, unreliable ? DRPC.RpcDeliveryMode.Sequenced : DRPC.RpcDeliveryMode.ReliableOrdered);
         }

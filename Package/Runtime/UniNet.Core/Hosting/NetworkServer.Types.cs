@@ -212,16 +212,24 @@ namespace UniNet.Core.Hosting
             public string SessionToken { get; internal set; } = string.Empty;
 
             /// <summary>
-            /// The connection's send channel — the generated server hub, wrapped by the send-path decorator (F01 receiver
-            /// filter) when the filter is active. Everything that sends to this connection goes through here.
+            /// The connection's send channel — the generated server hub, wrapped by the active send-path decorators (F01
+            /// receiver filter, F09 profiler). Everything that sends to this connection goes through here.
             /// </summary>
             public IUniNetSystemChannel Channel
             {
                 get
                 {
                     NetworkServer server = Server;
-                    if (server.ReceiverFilter == null) return RawChannel;
-                    return _decorated ??= server.DecorateChannel(RawChannel, ConnId);
+                    // Mask of active decors — a changed mask (filter/profiler toggled) rebuilds the chain instead of
+                    // serving a stale wrapper. Assembled once per state, so the per-send property access stays allocation free.
+                    int mask = (server.ReceiverFilter != null ? 1 : 0) | (NetworkProfiling.Enabled ? 2 : 0);
+                    if (mask == 0) return RawChannel;
+                    if (mask != _decoratorMask)
+                    {
+                        _decoratorMask = mask;
+                        _decorated = server.DecorateChannel(RawChannel, ConnId);
+                    }
+                    return _decorated;
                 }
             }
 
@@ -232,6 +240,7 @@ namespace UniNet.Core.Hosting
             internal IUniNetSystemChannel RawChannel { get; }
 
             private IUniNetSystemChannel _decorated;
+            private int _decoratorMask = -1;
 
             /// <summary>The server that owns this connection (checks the live filter/profiler options on every send).</summary>
             internal NetworkServer Server { get; }

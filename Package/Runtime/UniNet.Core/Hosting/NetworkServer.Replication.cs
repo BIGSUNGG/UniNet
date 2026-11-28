@@ -133,6 +133,7 @@ namespace UniNet.Core.Hosting
                         }
 
                         byte[] toOwner, toOthers;
+                        long serializeStarted = NetworkProfiling.BeginSerialization();
                         try
                         {
                             (toOwner, toOthers) = handler.CompareAndWriteDelta(sub);
@@ -148,6 +149,10 @@ namespace UniNet.Core.Hosting
                             // Immediate mode has no period, so fall back to a one-second floor instead of retrying every tick.
                             sub.NextReplicateTime = time + (timed && hz > 0f ? 1f / hz : 1f);
                             continue;
+                        }
+                        finally
+                        {
+                            NetworkProfiling.EndSerialization(serializeStarted);
                         }
                         if (IsEmpty(toOwner) && IsEmpty(toOthers))
                         {

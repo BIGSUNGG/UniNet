@@ -131,6 +131,58 @@ namespace UniNet.Unity
                 finally { w.Dispose(); }   // R1-F09 — the rented buffer returns on every path (ToArray already copied)
                 UniNetEnvironment.ClientSender.UniNetSend(global::UniNet.Core.Hosting.UniNetWireIds.RttPing, probe, global::DRPC.RpcDeliveryMode.ReliableOrdered);
             }
+
+            // F09 — frame boundary for the profiler: closes this frame's totals and appends it to the window. One branch
+            // when collection is off (the call returns immediately).
+            try { NetworkProfiling.Sample(); }
+            catch (Exception e) { LogThrottledFault("NetworkProfiling", e); }
+        }
+
+        private static double _overlayNextRefresh;
+        private static string _overlayText = string.Empty;
+
+        /// <summary>
+        /// F09 overlay — a minimal on-screen summary (FPS, send/receive rates, message counts, object/RPC counts). Zero cost
+        /// unless <see cref="NetworkProfilerOptions.Enabled"/> and <see cref="NetworkProfilerOptions.ShowOverlay"/> are both on:
+        /// the text is rebuilt 4 times per second, not every frame. Deliberately OnGUI (the lowest-common-denominator IMGUI path)
+        /// so the package needs no UI dependency.
+        /// </summary>
+        private void OnGUI()
+        {
+            if (!NetworkProfiling.OverlayVisible) return;
+
+            double now = Time.unscaledTimeAsDouble;
+            if (now >= _overlayNextRefresh)
+            {
+                _overlayNextRefresh = now + 0.25;
+                _overlayText = BuildOverlayText();
+            }
+            if (_overlayText.Length == 0) return;
+
+            GUI.Box(new Rect(8f, 8f, 300f, 96f), "UniNet Network Profiler");
+            GUI.Label(new Rect(16f, 30f, 286f, 72f), _overlayText);
+        }
+
+        private static string BuildOverlayText()
+        {
+            NetworkProfilerSnapshot snapshot = NetworkProfiling.GetSnapshot();
+            double seconds = 0.0;
+            long sent = 0L;
+            long received = 0L;
+            long messages = 0L;
+            foreach (NetworkProfilerFrame frame in snapshot.Frames)
+            {
+                seconds += frame.Seconds;
+                sent += frame.BytesSent;
+                received += frame.BytesReceived;
+                messages += frame.MessagesSent;
+            }
+            // The window holds the last N samples; rate = bytes over the sampled span (0 span = nothing sampled yet).
+            double span = seconds <= 0.0 ? 1.0 : seconds;
+            float delta = Time.unscaledDeltaTime;
+            return $"FPS {1f / (delta <= 0f ? 1f : delta):F0}   대역폭 {(sent / span) / 1024.0:F1} KB/s ↑ / {(received / span) / 1024.0:F1} KB/s ↓\n"
+                + $"메시지 {messages} (전체 {snapshot.TotalMessagesSent} ↑ / {snapshot.TotalMessagesReceived} ↓)\n"
+                + $"오브젝트 {snapshot.Objects.Length} · RPC {snapshot.Rpcs.Length} · 연결 {snapshot.Connections.Length}";
         }
 
         private static double _nextFaultLog;   // ARCH-004 — 5 s throttle, same cadence as the Core fault loggers

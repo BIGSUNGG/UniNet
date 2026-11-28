@@ -99,6 +99,8 @@ namespace UniNet.Core.Hosting
         internal IUniNetSystemChannel DecorateChannel(IUniNetSystemChannel raw, long connId)
         {
             IUniNetSystemChannel channel = raw;
+            // Profiler innermost (it only counts), filter outermost (a skipped send is never counted as sent).
+            if (NetworkProfiling.Enabled) channel = new ProfiledSystemChannel(channel);
             if (ReceiverFilter != null) channel = new FilteringSystemChannel(this, connId, channel);
             return channel;
         }

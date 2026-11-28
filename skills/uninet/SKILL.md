@@ -388,6 +388,38 @@ Tuning notes:
 - **Relevancy transitions** — leaving relevancy stops deltas but does **not** despawn on the client (it keeps the last state); re-entering restores a baseline via full state - for dynamic objects this re-sends the spawn-form baseline and the client **updates the existing instance in place** (transform + full state, no re-instantiation, v0.23.0), so values changed server-side while off-screen are refreshed on re-entry. Design your game around frozen-at-last-state off-screen objects.
 - **Grid visibility** spatially pre-filters objects with a cull distance set (quantization error ≤ `cellSize`), ANDed with their own `NetworkCullDistance`. Objects with **no cull distance stay always relevant in every mode** — the grid never culls them. For large worlds with many distance-culled objects, this is the scalable path (RepGraph-style).
 
+### RPC interest filter & network profiler (v0.27 round 2 — both default OFF)
+
+Two independent opt-in switches. Both leave the wire format unchanged and cost nothing while off, and neither needs a code-generator change.
+
+```csharp
+// F01 — cut RPC broadcasts down to the connections that actually observe the object.
+UniNetManager.InterestFilter.Enabled = true;      // default false
+UniNetManager.InterestFilter.CellSize = 64f;      // XZ grid cell used for "interest"
+UniNetManager.InterestFilter.MaxCellsPerObject = 9;   // 9 => 3x3 cells => radius 1 (1 => own cell, 25 => 5x5)
+UniNetManager.InterestFilter.IncludeUnspawnedObservers = false;
+await UniNetManager.ServerAsync(7777);
+Debug.Log(UniNetManager.Server.BroadcastSkippedCount);   // diagnostic counter
+
+// F09 — per-frame/channel/object/RPC/connection send breakdown + overlay + CSV.
+UniNetManager.NetworkProfiler.Enabled = true;     // default false — nothing is collected while off
+UniNetManager.NetworkProfiler.ShowOverlay = true;  // on-screen summary (needs Enabled)
+UniNetManager.NetworkProfiler.SampleWindowFrames = 120;
+UniNetManager.NetworkProfiler.CsvOutputPath = "uninet-profiler.csv";   // relative => Application.persistentDataPath
+var snapshot = UniNet.Core.Hosting.NetworkProfiling.GetSnapshot();     // allocates per call — poll a few times/sec
+```
+
+What to know before you turn them on:
+
+- **The interest filter also gates targeted sends.** `ClientRpc`/`Multicast` and `To(connId)`/`ToOwner()` reach the transport through the same `conn.Channel.UniNetSend` call, and the runtime cannot tell them apart. Enable the filter **together with** server-side interest culling (`SetVisibilityGrid`/`NetworkCullDistance`); enabling it alone can drop targeted RPCs to objects a client still has spawned. A DRPC receiver-filter API will lift this limit later (the seam is `NetworkServer.ReceiverFilter` — implement `IReceiverFilterAdapter` to replace the built-in verdict, `null` restores it).
+- **Filter verdict is fail-open.** Missing observation point, object without a spawn transform, or a non-positive `CellSize` all mean *send*. It only culls when it can prove the connection has no interest. A throwing adapter drops that one send, increments `BroadcastSkippedCount`, and logs throttled — the frame keeps running.
+- **Profiler bytes are UniNet payload bytes**, the same contract as `UniNetTrafficCounters` (ADR-0029): no UDP/RUDP framing, no ACKs, no DTLS. Received traffic is the existing counter delta (never double-counted); control messages (welcome, scene load, resume result, disconnect notice) are not measured.
+- **Skipped sends are not counted as sent.** The profiler wraps the channel *inside* the filter, so with both on the numbers describe traffic that actually left.
+- Set the profiler on the side you want to observe — server-side gives the per-connection/object/RPC breakdown, a client-side profiler reports what the client sent/received.
+- CSV output is appended one frame per row and flushes each time the `SampleWindowFrames` ring buffer fills; call `NetworkProfiling.WriteCsv()` to flush on demand.
+
+Docs: `Document/features/rpc-interest-filter.md`, `Document/features/network-profiler.md`.
+
 ### Custom field serializers
 
 Delegate a `[Replicated]` field's wire format to your own static pair (`MessageBufferWriter`/`MessageBufferReader` come from `MessageProtocol.Serialize`) — this is how you get quantized positions (6 bytes instead of 12) and how **non-primitive types** (e.g. `Vector3`) become replicable at all.

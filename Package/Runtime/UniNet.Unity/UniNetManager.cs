@@ -26,6 +26,8 @@ namespace UniNet.Unity
             // S1 (audit R1-F22) — non-fault warning sink for startup configuration advice (plaintext credential path etc.).
             // Core keeps a no-op default; the engine layer is what makes the advice visible.
             UniNetEnvironment.LogWarning = message => Debug.LogWarning(message);
+            // F09 — the profiler resolves relative CSV paths against the app's data directory; Core never references UnityEngine.
+            UniNetEnvironment.PersistentDataPath = Application.persistentDataPath;
         }
 
         private static RpcListenHandle _listenHandle;
@@ -39,6 +41,13 @@ namespace UniNet.Unity
         /// </summary>
         public static InterestFilterOptions InterestFilter
             => UniNetEnvironment.Server?.InterestFilter ?? UniNetEnvironment.PendingInterestFilter;
+
+        /// <summary>
+        /// F09 — network profiler settings and collection entry point (<see cref="NetworkProfiling"/>).
+        /// <see cref="NetworkProfilerOptions.Enabled"/> is read per send, so turning it off stops collection on the very next
+        /// message; the per-frame window is sampled by the UniNet driver. Default OFF — nothing is counted and nothing is drawn.
+        /// </summary>
+        public static NetworkProfilerOptions NetworkProfiler => NetworkProfiling.Options;
 
         /// <summary>
         /// Client session-ended event — raised on the main thread when the session ends remotely, with the

@@ -7,6 +7,7 @@
 
 ### Added
 
+- **F09 — 네트워크 프로파일러·오버레이(기본 OFF)** — "이 바이트가 어디서 나왔는가"를 답한다. 공개 표면: `NetworkProfilerOptions`(`Enabled=false`·`ShowOverlay=false`·`SampleWindowFrames=120`·`CsvOutputPath=null`), `UniNetManager.NetworkProfiler`, `NetworkProfiling.GetSnapshot()`/`WriteCsv()`/`TopObjectCount`, `NetworkProfilerSnapshot`(+`NetworkProfilerFrame`/`ChannelEntry`/`ObjectEntry`/`RpcEntry`/`ConnectionEntry`, `UniNetTrafficChannel`), `UniNetEnvironment.PersistentDataPath`. 훅은 `ServerConnection.Channel` 의 두 번째 지연 데코레이터(`ProfiledSystemChannel` — 필터보다 **안쪽**이라 걸러진 전송은 세지 않음)이고, 수신·클라이언트 송신은 기존 `UniNetTrafficCounters` 델타로 합산한다(중복 계측 0). 배치 엔트리는 오브젝트 순위만 채운다(blob 은 한 번만 집계). 직렬화 시간은 `TryWriteFull`·`CompareAndWriteDelta` 구간. 꺼져 있으면 데코레이터 0·수집 0. 문서: [[features/network-profiler]]. 검증: EditMode `NetworkProfilerTests` 8/8.
 - **F01 — RPC 관심 필터(기본 OFF)** — 브로드캐스트가 관심 셀·스폰 여부로 걸러진다. 공개 표면: `InterestFilterOptions`(`Enabled=false`·`CellSize=64`·`MaxCellsPerObject=9`·`IncludeUnspawnedObservers=false`), `UniNetManager.InterestFilter`/`NetworkServer.InterestFilter`, `NetworkServer.ReceiverFilter`(`IReceiverFilterAdapter` — DRPC RPC-F11 위임 지점), `NetworkServer.BroadcastSkippedCount`. 훅은 `ServerConnection.Channel` 의 지연 데코레이터(`FilteringSystemChannel`)이고 원본 채널은 `RawChannel` 로 분리 — 생성기 변경 0·와이어 불변. 판정은 `(연결,오브젝트)` 키로 매 복제 틱 캐시, 필터 예외는 그 브로드캐스트만 드롭 + 카운터 + 스로틀 로그. 문서: [[features/rpc-interest-filter]]. 검증: EditMode `InterestFilterTests` 7/7.
 
 ### Changed

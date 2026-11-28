@@ -230,6 +230,14 @@ namespace UniNet.Core.Hosting
         public static InterestFilterOptions PendingInterestFilter { get; } = new InterestFilterOptions();
 
         /// <summary>
+        /// F09 — this application's writable data directory, set by the engine layer at startup
+        /// (<c>Application.persistentDataPath</c>). Core uses it only to resolve relative profiler CSV paths
+        /// (<see cref="NetworkProfilerOptions.CsvOutputPath"/>); empty means "resolve relative paths against the working
+        /// directory", so engine-less hosts still work.
+        /// </summary>
+        public static string PersistentDataPath { get; set; } = string.Empty;
+
+        /// <summary>
         /// Protocol version this endpoint declares in the handshake (ADR-0028). Set from UniNetEndpointOptions.ProtocolVersion
         /// by UniNetManager.ClientAsync/HostAsync; the generated client hub sends it on connect. Defaults to UniNetInfo.Version (the
         /// wire-format version, not the package version).

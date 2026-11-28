@@ -318,6 +318,7 @@ namespace UniNet.Core.Hosting
         /// </summary>
         private static byte[] TryWriteFull(UniNetReplicationHandler handler, object instance, bool isOwner)
         {
+            long started = NetworkProfiling.BeginSerialization();
             try
             {
                 return handler.WriteFull(instance, isOwner);
@@ -326,6 +327,10 @@ namespace UniNet.Core.Hosting
             {
                 UniNetEnvironment.LogFault(ex);
                 return null;
+            }
+            finally
+            {
+                NetworkProfiling.EndSerialization(started);
             }
         }
     }

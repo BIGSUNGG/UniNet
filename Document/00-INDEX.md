@@ -29,6 +29,7 @@
 - [[features/custom-netserialize|custom-netserialize]] — 커스텀 필드 직렬화: [Replicated(Serializer)] 정적 Write/Read 계약·양자화 (구현됨 — 제너레이터 0.1.9, ADR-0020)
 - [[features/network-statistics|network-statistics]] — 네트워크 통계: 트래픽 카운터(페이로드 바이트)·RTT 프로브·큐 깊이 (구현됨 — 제너레이터 0.2.4, ADR-0029)
 - [[features/rpc-interest-filter|rpc-interest-filter]] — RPC 관심 필터: 브로드캐스트를 관심 셀·스폰 여부로 거르는 옵션(기본 OFF)·IReceiverFilterAdapter 위임 지점 (구현됨 — F01)
+- [[features/network-profiler|network-profiler]] — 네트워크 프로파일러·오버레이: 프레임/채널/오브젝트/RPC/연결별 송신 분해·직렬화 시간·OnGUI 오버레이·CSV (기본 OFF — F09)
 - [[features/fastarray-delta|fastarray-delta]] — 배열/리스트 요소 델타 동기화: 옵 인코딩·섀도 diff (구현됨 — 제너레이터 0.2.1, ADR-0020)
 
 ### examples/ — 예시 게임 문서
