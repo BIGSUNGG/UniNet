@@ -674,14 +674,19 @@ namespace UniNet.CodeGenerator
                 sb.AppendLine($"                var r = new {Reader}(data);");
                 sb.AppendLine("                ulong netId = r.ReadUInt64();");
                 sb.AppendLine("                byte subId = r.ReadByte();");
-                sb.AppendLine("                byte[] delta = r.ReadBytes(r.Remaining).ToArray();");
+                // PERF-001 — hand the main queue the frame slice instead of a payload copy: a span cannot cross the hop,
+                // the frame array can (DRPC gives every dispatch a fresh, unpooled ParameterData buffer — same argument
+                // the wire-13 batch receiver relies on below).
+                sb.AppendLine("                int deltaOffset = data.Length - r.Remaining;");
+                sb.AppendLine("                int deltaLength = r.Remaining;");
                 sb.AppendLine($"                var o = {Env}.Client?.Get(netId, subId) as {TypeDisplay2(m)};");
                 sb.AppendLine("                if (o != null)");
                 sb.AppendLine($"                    {Env}.QueueOnMain(() =>");
                 sb.AppendLine("                    {");
                 sb.AppendLine("                        try");
                 sb.AppendLine("                        {");
-                sb.AppendLine($"                            {TypeDisplay2(m)}.__UniNetApplyDelta(o, delta);");
+                sb.AppendLine($"                            var dr = new {Reader}(new global::System.ReadOnlySpan<byte>(data, deltaOffset, deltaLength));");
+                sb.AppendLine($"                            {TypeDisplay2(m)}.__UniNetApplyIn(o, ref dr);");
                 sb.AppendLine("                        }");
                 sb.AppendLine("                        catch (global::System.Exception e) { UnityEngine.Debug.LogException(e); }   // version mismatch (e.g. unregistered MessageId) — protects the main-thread pump");
                 sb.AppendLine("                    });");

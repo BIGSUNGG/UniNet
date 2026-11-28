@@ -177,6 +177,16 @@ internal static class Program
               && !generatedHub.Contains("replays through a list buffer", StringComparison.Ordinal),
             "PERF-003 — a length-preserving array delta writes the live array (List promoted only when the length changes)");
 
+        // ── PERF-001 (round-1 audit) — the single-object replicate receiver hands the main queue the frame slice
+        // (offset+length into `data`) instead of copying the payload out. A span cannot cross the hop, the byte[] can.
+        string replicateReceiver = GeneratedMember(generatedHub, "__Replicate_UniNet_Tests_Headless_AuditProbe_Requested(");
+        Check(replicateReceiver.Contains("int deltaOffset = data.Length - r.Remaining;", StringComparison.Ordinal)
+              && replicateReceiver.Contains("int deltaLength = r.Remaining;", StringComparison.Ordinal)
+              && replicateReceiver.Contains("new global::System.ReadOnlySpan<byte>(data, deltaOffset, deltaLength)", StringComparison.Ordinal)
+              && replicateReceiver.Contains("__UniNetApplyIn(o, ref dr)", StringComparison.Ordinal)
+              && !replicateReceiver.Contains("ReadBytes(", StringComparison.Ordinal),
+            "PERF-001 — 단일 객체 복제 수신기는 프레임 슬라이스를 제자리에서 해석한다 (페이로드 복사 없음, slice=" + replicateReceiver.Length + " chars)");
+
         // ── S1/S2 (audit R1-F22/F23) — game ServerRpc bounds. The bound must sit in the shared dispatch wrapper (all game
         // ServerRpcs), check the size STRICTLY before the handler runs (the handler is where parsing happens), count the drop,
         // and the receive handler must be quiet on malformed payloads: a per-packet stack trace was the whole F23 finding.
