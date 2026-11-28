@@ -57,6 +57,9 @@ namespace UniNet.Core.Hosting
         /// <summary>Attaches a new connection — schedules the Welcome; the remaining attach work (ownership reassignment, catch-up, the ClientConnected event) runs at approval (CON-001): immediately when version checking is inactive (empty <see cref="ExpectedProtocolVersion"/>) AND no <see cref="ConnectionApprover"/> is set, otherwise once the client's wire-7 declaration matches and — with an approver — the game approval callback accepts it. An undeclared or unapproved connection receives no game data and is swept by <see cref="SweepUnapprovedConnections"/>. F12 — returns 0 and rolls the registration back COMPLETELY (connection, approval index, channel id, plus a real transport close) when the normal main queue is saturated OR reserved disconnect cleanup is still waiting. New arrivals cannot replenish the admitted cohort while cleanup is backlogged; each previously admitted connection contributes at most one cleanup.</summary>
         public long AttachConnection(IUniNetSystemChannel channel)
         {
+            // public surface — the channel id is stamped below, so a null channel must fail HERE as a contract violation
+            // instead of an NRE inside the registry gate with the connection already numbered
+            if (channel == null) throw new ArgumentNullException(nameof(channel));
             lock (_gate)
             {
                 var conn = new ServerConnection(_nextConnId++, channel);
