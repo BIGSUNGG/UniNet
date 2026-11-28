@@ -50,7 +50,11 @@
   - `INetworkMoveSimulation` / `MoveSimulation<TInput,TState>` — 고정 스텝 이동 시뮬레이션 계약과 표준 구현(예측·롤백·상태 조정 — ADR-0038)
   - `IUniNetSpawnTransform` — 스폰 와이어용 트랜스폼 공급 계약
   - `UniNetTrafficCounters` — 스레드 안전 트래픽 카운터(페이로드 바이트 계약 — ADR-0029)
-- **UniNet.Unity** (`Package/Runtime/UniNet.Unity/`) — MonoBehaviour 바인딩. NetworkBehaviour(netId=에디트 타임 각인 직렬화 아이디(GlobalObjectId 해시)·경로 해시 폴백 — ADR-0023·IsOwner)·NetworkSpawnable(프리팹 마킹 마커·ADR-0024)·UniNetPrefabTable(스폰 프리팹 런타임 해석 테이블)·UniNetManager(연결 수명주기)·NetworkTransform(원격 보간·예측·리와인드)·UniNetBootstrap(부트스트랩 컴포넌트)·UniNetBlobEnvelope(불투명 blob 봉투)·Net(정적 헬퍼)·UniNetSpawn(생성 코드 전용 스폰/파괴 적용 헬퍼) — 모두 공개 타입이며, 구동기 `UniNetDriver`는 `internal`이다.
+  - `InterestFilterOptions` — RPC 관심 필터 옵션(기본 OFF — 셀 크기·이웃 셀 상한·미스폰 연결 포함 — [[features/rpc-interest-filter]])
+  - `IReceiverFilterAdapter` — RPC 수신자 판정 위임 계약(내장 판정 교체·DRPC 수신자 필터 연동 지점 — F01)
+  - `NetworkProfilerOptions` / `NetworkProfiling` — 네트워크 프로파일러 옵션과 정적 파사드(프레임 링 버퍼·채널/오브젝트/RPC/연결 집계·CSV — 기본 OFF — [[features/network-profiler]])
+  - `NetworkProfilerSnapshot`(+`NetworkProfilerFrame`·`NetworkProfilerChannelEntry`·`NetworkProfilerObjectEntry`·`NetworkProfilerRpcEntry`·`NetworkProfilerConnectionEntry`·`UniNetTrafficChannel`) — 읽기 전용 프로파일러 스냅샷(F09)
+- **UniNet.Unity** (`Package/Runtime/UniNet.Unity/`) — MonoBehaviour 바인딩. NetworkBehaviour(netId=에디트 타임 각인 직렬화 아이디(GlobalObjectId 해시)·경로 해시 폴백 — ADR-0023·IsOwner)·NetworkSpawnable(프리팹 마킹 마커·ADR-0024)·UniNetPrefabTable(스폰 프리팹 런타임 해석 테이블)·UniNetManager(연결 수명주기)·NetworkTransform(원격 보간·예측·리와인드)·UniNetBootstrap(부트스트랩 컴포넌트)·UniNetBlobEnvelope(불투명 blob 봉투)·Net(정적 헬퍼)·UniNetSpawn(생성 코드 전용 스폰/파괴 적용 헬퍼) — 모두 공개 타입이며, 구동기 `UniNetDriver`는 `internal`이다. 부가로 `UniNetManager`의 정적 진입점 `InterestFilter`(F01)·`NetworkProfiler`(F09)가 Core 옵션 인스턴스를 직접 노출하고, 프레임 경계의 `NetworkProfiling.Sample()`과 `OnGUI` 오버레이도 `UniNetDriver`가 호출한다.
 - **UniNet.Unity.Editor** (`Package/Runtime/UniNet.Unity.Editor/`) — 에디터 전용. 씬 저장 시 NetworkBehaviour에 안정 netId(GlobalObjectId 해시)를 각인하는 SceneNetIdPostprocessor(ADR-0023)·spawnable 프리팹 GUID 해시 각인+베이크 테이블(UniNetPrefabTable) 자동 생성하는 NetworkSpawnablePostprocessor(ADR-0024).
 - **RPC 매핑** — 사용법 partial 메서드 → 생성 코드가 DRPC 허브 프로시저로 변환. 전달 모드는 `Delivery`(ReliableOrdered·Unreliable) → `RpcDeliveryMode` 매핑.
 - **직렬화** — 모든 와이어 포맷은 MessageProtocol 런타임 프리미티브(`MessageBufferWriter/Reader`)로 생성 코드가 직접 방출 (`[netId][인자/델타]`).
