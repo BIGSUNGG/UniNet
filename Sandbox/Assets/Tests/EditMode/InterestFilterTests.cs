@@ -43,7 +43,8 @@ namespace UniNet.Tests
             var a = Connect(server);
             var b = Connect(server);
 
-            Assert.IsInstanceOf<RecordingChannel>(server.SnapshotConnections()[0].Channel, "필터 off — 채널 원본 그대로");
+            Assert.IsTrue(ReferenceEquals(server.SnapshotConnections()[0].Channel, a),
+                "필터 off — 채널 원본 그대로(데코레이터 할당 0)");
             Broadcast(server, target.NetId);
 
             Assert.AreEqual(1, a.RpcSends.Count, "필터 off — 첫 연결 전송");
@@ -165,6 +166,51 @@ namespace UniNet.Tests
             Broadcast(server, target.NetId);
             Assert.AreEqual(2, counting.Calls, "다음 프레임 — 다시 1회 판정");
             Assert.AreEqual(3, ch.RpcSends.Count, "전송 3건");
+        }
+
+        [Test]
+        public void 시스템_와이어는_필터가_켜져도_그대로_통과한다()
+        {
+            var server = new NetworkServer();
+            server.InterestFilter.Enabled = true;
+            server.InterestFilter.CellSize = 1f;
+            server.InterestFilter.MaxCellsPerObject = 1;   // 반경 0 — 이 연결로 가는 게임 RPC 였다면 드롭된다
+
+            var target = SceneObject(server, "if-sys-target", 0f);
+            var farPlayer = SceneObject(server, "if-sys-far", 100f);
+            var ch = Connect(server);
+            server.SetPlayerObject(ch.UniNetConnId, farPlayer.NetId);
+
+            var writer = MessageBufferWriter.Create();
+            byte[] payload;
+            try
+            {
+                writer.WriteUInt64(target.NetId);   // 게임 RPC 모양의 본문 — 데코레이터는 파싱조차 하지 않아야 한다
+                writer.WriteByte(0);
+                payload = writer.ToArray();
+            }
+            finally { writer.Dispose(); }
+
+            server.SnapshotConnections()[0].Channel.UniNetSend(UniNetWireIds.TimeSync, payload, RpcDeliveryMode.ReliableOrdered);
+
+            Assert.AreEqual(1, ch.RpcSends.Count, "시스템 와이어(methodId < 64) — 필터 판정 없이 통과");
+            Assert.AreEqual(UniNetWireIds.TimeSync, ch.RpcSends[0].methodId, "원래 methodId 그대로");
+            Assert.AreEqual(0, server.BroadcastSkippedCount, "시스템 와이어 — 건너뜀 카운터 0");
+        }
+
+        [Test]
+        public void 관심_반경_표는_옵션_값에서_문서대로_유도된다()
+        {
+            // side = floor(sqrt(MaxCellsPerObject)), 짝수면 1 감소, 최대 33 — radius = (side-1)/2
+            Assert.AreEqual(0, RpcInterestFilter.RadiusCells(0), "0 — 자기 셀");
+            Assert.AreEqual(0, RpcInterestFilter.RadiusCells(1), "1 — 자기 셀(반경 0)");
+            Assert.AreEqual(0, RpcInterestFilter.RadiusCells(4), "4 — side 2 → 1(짝수 감소)");
+            Assert.AreEqual(0, RpcInterestFilter.RadiusCells(8), "8 — side 2 → 1 → 반경 0");
+            Assert.AreEqual(1, RpcInterestFilter.RadiusCells(9), "기본값 9 — 3×3");
+            Assert.AreEqual(2, RpcInterestFilter.RadiusCells(25), "25 — 5×5");
+            Assert.AreEqual(15, RpcInterestFilter.RadiusCells(1088), "1088 — side 32 → 31");
+            Assert.AreEqual(16, RpcInterestFilter.RadiusCells(1089), "1089 — 33×33, 상한 도달");
+            Assert.AreEqual(16, RpcInterestFilter.RadiusCells(4096), "상한 33셀 밖은 더 넓히지 않는다");
         }
 
         private static SpawnablePlayer SceneObject(NetworkServer server, string name, float x)

@@ -5,10 +5,11 @@ namespace UniNet.Core.Hosting
     /// server-originated game RPCs (ClientRpc/Multicast) were sent to every eligible connection. Turning this on
     /// gates those sends by the same idea: a connection receives a game RPC only when its player object sits within
     /// the target object's interest cells AND the object is spawned to it.
-    /// Default OFF — with <see cref="Enabled"/> false the send path is untouched (no decorator, no extra branch in
-    /// the transport path; only the options object exists).
-    /// Configure before the session starts: the send-path decorator is attached when a connection is attached, so
-    /// changing <see cref="Enabled"/> afterwards only takes effect for connections attached later.
+    /// Default OFF — with <see cref="Enabled"/> false the send path keeps its original channel: no decorator, no verdict
+    /// cache allocation, and the only cost is the option read in <see cref="NetworkServer.ServerConnection.Channel"/>.
+    /// The option is read on every send (the channel getter rebuilds the decorator chain when the active mask changes),
+    /// so flipping <see cref="Enabled"/> mid-session takes effect from the next send — connections attached earlier are
+    /// not stuck on the chain they were created with.
     /// </summary>
     public sealed class InterestFilterOptions
     {

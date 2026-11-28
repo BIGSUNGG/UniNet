@@ -29,8 +29,8 @@ namespace UniNet.Core.Hosting
             if (!_server.TryGetObjectCellXZ(netId, cellSize, out int objectX, out int objectZ)) return true;
 
             ulong playerNetId = _server.GetPlayerObject(connId);
-            if (playerNetId != 0 && playerNetId == netId) return true;   // the connection's own object always reaches it
-
+            // No self special case: the connection's own object resolves its observer cell from the same object cell read
+            // above, so the delta is 0 and every radius (radius 0 included) keeps it. The suite pins that behavior.
             if (!_server.TryGetObserverCellXZ(connId, playerNetId, cellSize, out int observerX, out int observerZ)) return true;
 
             int radius = RadiusCells(options.MaxCellsPerObject);

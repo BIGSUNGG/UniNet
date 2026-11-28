@@ -20,7 +20,15 @@ namespace UniNet.Core.Hosting
 
         private IReceiverFilterAdapter _receiverFilter;
         private RpcInterestFilter _builtInReceiverFilter;
-        private readonly Dictionary<(long ConnId, ulong NetId), bool> _sendVerdicts = new();
+
+        /// <summary>
+        /// Per-frame verdict cache, allocated on the first filtered send — with the filter off it stays null (OFF costs no
+        /// allocation, matching the options contract). Main-thread only: game-RPC broadcasts run on the same thread as the
+        /// replication tick that clears it, so it needs no lock; the skip counter below is Volatile because diagnostics
+        /// read it from other threads.
+        /// </summary>
+        private Dictionary<(long ConnId, ulong NetId), bool> _sendVerdicts;
+
         private int _broadcastSkipped;
 
         /// <summary>
@@ -50,7 +58,7 @@ namespace UniNet.Core.Hosting
         /// <summary>The verdict cache is per replication frame — a send loop must not re-run the cell math per connection.</summary>
         internal void ResetSendVerdicts()
         {
-            if (_sendVerdicts.Count > 0) _sendVerdicts.Clear();
+            if (_sendVerdicts != null && _sendVerdicts.Count > 0) _sendVerdicts.Clear();
         }
 
         /// <summary>
@@ -64,7 +72,8 @@ namespace UniNet.Core.Hosting
             if (filter == null) return true;
 
             var key = (connId, netId);
-            if (_sendVerdicts.TryGetValue(key, out bool cached))
+            Dictionary<(long ConnId, ulong NetId), bool> verdicts = _sendVerdicts;
+            if (verdicts != null && verdicts.TryGetValue(key, out bool cached))
             {
                 if (!cached) CountBroadcastSkip();
                 return cached;
@@ -83,8 +92,9 @@ namespace UniNet.Core.Hosting
                         $"UniNet RPC 관심 필터 예외 — 이 브로드캐스트를 건너뜁니다 (conn {connId}, netId {netId}).", exception));
             }
 
-            if (_sendVerdicts.Count >= SendVerdictCacheCap) _sendVerdicts.Clear();
-            _sendVerdicts[key] = verdict;
+            if (verdicts == null) _sendVerdicts = verdicts = new Dictionary<(long ConnId, ulong NetId), bool>();
+            if (verdicts.Count >= SendVerdictCacheCap) verdicts.Clear();
+            verdicts[key] = verdict;
             if (!verdict) CountBroadcastSkip();
             return verdict;
         }
