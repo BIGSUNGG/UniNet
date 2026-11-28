@@ -228,6 +228,12 @@ namespace UniNet.Unity
             catch
             {
                 _clientConnected = false;   // no stuck "connected" state even if the failed hub never raised Disconnected
+                // ARCH-003 — LIF-001 parity for the client: the instance created above was already published and the network
+                // behaviours were re-registered against it, so leaving it attached made IsClient (and every NetworkBehaviour
+                // re-admission) treat a session that never connected as live. The generation bump inside SetClient retires
+                // those registrations too.
+                UniNetEnvironment.SetClientSender(null);
+                UniNetEnvironment.SetClient(null);
                 throw;
             }
 
