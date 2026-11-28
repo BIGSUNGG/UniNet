@@ -212,8 +212,15 @@ namespace UniNet.Core.Hosting
         /// <inheritdoc />
         void INetworkMoveSimulation.AdoptInput(uint seq, byte[] payload)
         {
+            if (payload == null) return;   // null is "no input" — not a malformed payload, so it must not touch the fault counter
+            ((INetworkMoveSimulation)this).AdoptInput(seq, new System.ReadOnlySpan<byte>(payload));
+        }
+
+        /// <inheritdoc />
+        void INetworkMoveSimulation.AdoptInput(uint seq, System.ReadOnlySpan<byte> payload)
+        {
             if (seq <= _lastSeenSeq) return;   // stale or replayed (reliable-ordered delivery keeps order; the guard is defense in depth)
-            if (payload == null || payload.Length > InputCapacityBytes) return;   // rejected upstream by Validate — belt and braces
+            if (payload.Length > InputCapacityBytes) return;   // rejected upstream by Validate — belt and braces
             try
             {
                 var r = new MessageBufferReader(payload);

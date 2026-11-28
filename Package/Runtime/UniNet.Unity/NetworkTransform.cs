@@ -629,12 +629,18 @@ namespace UniNet.Unity
             var data = envelope?.Data;
             if (sim == null || data == null) return;
             uint epoch;
-            byte[] input;
+            System.ReadOnlySpan<byte> input;
             try
             {
                 var r = new MessageProtocol.Serialize.MessageBufferReader(data);
                 epoch = r.ReadUInt32();
-                input = r.ReadBytes(r.ReadInt32()).ToArray();
+                int inputLength = r.ReadInt32();
+                int inputOffset = data.Length - r.Remaining;
+                // PERF-002 — hand the simulation a view of the envelope instead of a per-input copy; the length prefix is
+                // client-supplied, so a short/negative length is rejected exactly where ReadBytes used to throw.
+                if ((uint)inputLength > (uint)r.Remaining)
+                    throw new System.IO.InvalidDataException("[UniNet] move envelope — 잘린 입력 페이로드");
+                input = new System.ReadOnlySpan<byte>(data, inputOffset, inputLength);
             }
             catch (Exception ex)
             {

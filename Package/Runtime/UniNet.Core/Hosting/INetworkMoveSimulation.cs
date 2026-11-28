@@ -54,6 +54,13 @@ namespace UniNet.Core.Hosting
         /// <summary>Adopts a received input (order-checked) into the server queue. Malformed payloads are dropped, never thrown.</summary>
         void AdoptInput(uint seq, byte[] payload);
 
+        /// <summary>
+        /// Adopts a received input straight from a frame slice (PERF-002 — no payload copy on the receive path). The default
+        /// copies into an exact-size array and forwards, so a custom engine that only implements the array overload keeps
+        /// working unchanged; <see cref="MoveSimulation{TInput,TState}"/> parses the span in place.
+        /// </summary>
+        void AdoptInput(uint seq, System.ReadOnlySpan<byte> payload) => AdoptInput(seq, payload.ToArray());
+
         /// <summary>Advances one fixed step: adopts the next queued input when available (updating <see cref="LastAdoptedSeq"/>), otherwise re-applies the latest input (extrapolation — matches UE server-side movement).</summary>
         void TickServer(ref float x, ref float y, ref float z);
 

@@ -552,6 +552,58 @@ namespace UniNet.Tests
 
         // ── v0.23.0 FR-05 — 위치 일치 ack의 상태 전용 리컨사일 ─────────────
 
+        /// <summary>
+        /// PERF-002 — a third-party engine that only knew the byte[] overload keeps working through the interface's default
+        /// span forwarder: the slice is copied to an exact-size array and handed to the old method, nothing it wrote changes.
+        /// </summary>
+        private sealed class ArrayOnlySimulation : INetworkMoveSimulation
+        {
+            public int Calls;
+            public byte[] Last;
+            public uint AdoptedSeq;
+
+            public float StepIntervalSeconds => Dt;
+            public int InputCapacityBytes => 64;
+            public int PendingCount => 0;
+            public uint LastAdoptedSeq => AdoptedSeq;
+
+            public byte[] PredictStep(uint seq, ref float x, ref float y, ref float z) => System.Array.Empty<byte>();
+            public bool TryGetPredicted(uint seq, out float x, out float y, out float z) { x = 0f; y = 0f; z = 0f; return false; }
+            public void DiscardThrough(uint ackSeq) { }
+            public void Rollback(uint ackSeq, byte[] serverState, float serverX, float serverY, float serverZ, ref float x, ref float y, ref float z) { }
+
+            public void AdoptInput(uint seq, byte[] payload) { Calls++; Last = payload; AdoptedSeq = seq; }
+        }
+
+        [Test]
+        public void byte배열만_구현한_시뮬레이션도_span_입력을_기본_전달자로_받는다()
+        {
+            var sim = new ArrayOnlySimulation();
+            var frame = new byte[] { 9, 8, 7, 6 };
+
+            ((INetworkMoveSimulation)sim).AdoptInput(7, new ReadOnlySpan<byte>(frame, 1, 2));
+
+            Assert.AreEqual(1, sim.Calls, "기본 구현이 byte[] 과부하로 전달한다");
+            Assert.AreEqual(new byte[] { 8, 7 }, sim.Last, "슬라이스만 잘라 전달한다");
+            Assert.AreEqual(7u, sim.AdoptedSeq);
+        }
+
+        [Test]
+        public void span_입력_경로는_수신마다_배열을_할당하지_않는다()
+        {
+            var sim = new MoveSimulation<TIn, TSt>(Step, WriteInput, ReadInput, WriteState, ReadState, 60f);
+            var payload = Serialize(new TIn { Dx = 3, Jump = true, Dash = false });
+            var isim = (INetworkMoveSimulation)sim;
+            isim.AdoptInput(1, payload);   // warm the queue slots — growth here would be allocated once, not per receive
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (uint seq = 2; seq <= 20; seq++) isim.AdoptInput(seq, new ReadOnlySpan<byte>(payload));
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.AreEqual(0, allocated, "span 수신은 페이로드를 복사하지 않는다 (allocated=" + allocated + ")");
+            Assert.AreEqual(20u, isim.LastAdoptedSeq);
+        }
+
         private static byte[] SerializeState(in TSt s)
         {
             var w = MessageBufferWriter.Create();
