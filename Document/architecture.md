@@ -78,7 +78,7 @@
 ## 외부 의존성
 
 - Unity **6000.0.83f1** (6.0 LTS, 샌드박스 고정)
-- DRPC 3.5.0·MessageProtocol 3.2.0·Communication(RUDP) 2.7.0 — **패키지 참조 고정** (ADR-0003), **netstandard2.1 DLL·소스젠 3종을 패키지에 동봉**해 Unity에 공급 (ADR-0021 — DLL 캡슐 UPM, Git URL 배포)
+- DRPC 3.7.0·MessageProtocol 3.2.2·Communication(RUDP) 2.8.0 — **패키지 참조 고정** (ADR-0003), **netstandard2.1 DLL·소스젠 3종을 패키지에 동봉**해 Unity에 공급 (ADR-0021 — DLL 캡슐 UPM, Git URL 배포)
 - 그 외 라이브러리는 필요 시 추가 (ADR로 기록)
 
 ## 미정 사항

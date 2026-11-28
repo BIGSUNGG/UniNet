@@ -3,6 +3,14 @@
 의미 있는 모든 변경(기능 추가/수정/제거, 규약, 구조, 하네스)을 기록한다.
 형식: 날짜 그룹 아래 `### Added / Changed / Removed / Fixed`. 최신 날짜가 위로 오게 관리한다.
 
+## [2026-11-29]
+
+### Changed
+
+- **벤더 형제 DLL 갱신(라운드 1 계약 6 — 드리프트 0)** — nuget.org nupkg의 `lib/netstandard2.1` 어셈블리로 교체: DRPC 3.6.1→**3.7.0**(Attribute·Shared·Client·Server), Communication.Shared·RUDP Shared/Client/Server 2.7.1→**2.8.0**, MessageProtocol·Core 3.2.1→**3.2.2**. 소스젠도 동일 계열로: DRPC.CodeGenerator 3.6.1→**3.7.0**·MessageProtocol.CodeGenerator 3.2.1→**3.2.2**. `.dll.meta` GUID 불변·새 파일 0(12개 파일 교체). 서드파티 LiteNetLib 2.1.4·BouncyCastle 2.7.0은 불변 — DRPC 3.7.0·Communication 2.8.0 nuspec 요구와 일치(불일치 0). `Package/tools/update-dlls.sh` 핀 동기화.
+- **ADR-0033 부채 해소** — 로컬 전용이던 DRPC 3.6.1의 `RpcEndpointOptions.DisconnectTimeoutMs`·`CreateTransportOptions(disconnectTimeoutMs)` 경로가 nuget.org 게시본 **3.7.0에 포함**되어 로컬 피드 의존이 사라졌다. 3.7.0의 추가 공개 표면(`AllowInsecurePlaintextDefaults`, `MaxConnections` 매핑)은 UniNet이 아직 쓰지 않는다(라운드 2 후보). MP 3.2.2는 NonId 프레임 검증 강화 — UniNet 트래픽 영향 없음을 2프로세스 왕복으로 실증.
+- **검증**: Unity 배치 EditMode **404케이스·403통과·0실패·1기존 `[Ignore]`**(직전 404와 동일·`error CS` 0·종료코드 0), 2프로세스 `CLIENT_EXIT=0`·`SERVER_EXIT=0`·`[UNINET-2PROC]` **PASS 8 / FAIL 0**. 와이어·공개 API 계약 변경 없음.
+
 ## [2026-11-28]
 
 ### Fixed
