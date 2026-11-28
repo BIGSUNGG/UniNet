@@ -187,6 +187,21 @@ internal static class Program
               && !replicateReceiver.Contains("ReadBytes(", StringComparison.Ordinal),
             "PERF-001 — 단일 객체 복제 수신기는 프레임 슬라이스를 제자리에서 해석한다 (페이로드 복사 없음, slice=" + replicateReceiver.Length + " chars)");
 
+        // ── ARCH-001 (round-1 audit) — ServerRpc ownership must be re-checked on the FAR side of the Validate await:
+        // the arrival check only proves who owned the object when the frame landed. Two GetOwner reads, the second one
+        // after the await, is the whole fix (no new API, same drop counter/log path).
+        int validateAwaitAt = generatedHub.IndexOf("await o.RpcMove_Validate(", StringComparison.Ordinal);
+        int ownershipDropAt = validateAwaitAt < 0 ? -1 : generatedHub.IndexOf("Validate 대기 중 소유권 이탈", validateAwaitAt, StringComparison.Ordinal);
+        int secondOwnershipRead = validateAwaitAt < 0 ? -1 : generatedHub.IndexOf("GetOwner(o.NetId)", validateAwaitAt, StringComparison.Ordinal);
+        int firstOwnershipRead = validateAwaitAt < 0 ? -1 : generatedHub.LastIndexOf("GetOwner(o.NetId)", validateAwaitAt, StringComparison.Ordinal);
+        int validateGuardAt = validateAwaitAt < 0 ? -1 : generatedHub.IndexOf("if (!await o.RpcMove_Validate(", Math.Max(0, validateAwaitAt - 40), StringComparison.Ordinal);
+        Check(firstOwnershipRead >= 0
+              && secondOwnershipRead > validateAwaitAt
+              && ownershipDropAt > secondOwnershipRead
+              && secondOwnershipRead - validateAwaitAt < 700   // the recheck sits INSIDE the same dispatch, not in some later member
+              && validateGuardAt >= 0,
+            "ARCH-001 — Validate await 이후 소유권을 다시 대조한다 (arrival=+" + firstOwnershipRead + ", await=+" + validateAwaitAt + ", drop=+" + ownershipDropAt + ", recheck=+" + secondOwnershipRead + ")");
+
         // ── S1/S2 (audit R1-F22/F23) — game ServerRpc bounds. The bound must sit in the shared dispatch wrapper (all game
         // ServerRpcs), check the size STRICTLY before the handler runs (the handler is where parsing happens), count the drop,
         // and the receive handler must be quiet on malformed payloads: a per-packet stack trace was the whole F23 finding.

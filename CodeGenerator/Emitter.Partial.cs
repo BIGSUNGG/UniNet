@@ -129,6 +129,24 @@ namespace UniNet.CodeGenerator
                         string implSuffix = rpc.ImplHasSender ? ", " + senderArg : "";
                         if (rpc.HasValidate)
                             sb.AppendLine($"                if (!await o.{rpc.Name}_Validate({PrivateArgList(rpc)}{validateSuffix})) return;");
+                        if (rpc.RequireOwnership && rpc.HasValidate)
+                        {
+                            // ARCH-001 — Validate is an await point: the pre-await ownership check only proves that the sender was
+                            // the owner when the frame ARRIVED. A transfer (or disconnect) landing inside the await must not let the
+                            // old owner run the implementation, so re-check on the far side of the gap. Same drop path/counter as
+                            // the arrival check (no new observable).
+                            sb.AppendLine("                if (senderConnId != 0)");
+                            sb.AppendLine("                {");
+                            sb.AppendLine($"                    var server = {Env}.Server;");
+                            sb.AppendLine("                    long owner = server != null ? server.GetOwner(o.NetId) : 0;");
+                            sb.AppendLine("                    if (owner != senderConnId)");
+                            sb.AppendLine("                    {");
+                            sb.AppendLine("                        if (global::UniNet.Core.Hosting.NetworkServer.ReportServerRpcRejection(senderConnId))");
+                            sb.AppendLine($"                            UnityEngine.Debug.LogWarning($\"[UniNet] ServerRpc 거부 — Validate 대기 중 소유권 이탈: {rpc.IdKey} netId={{o.NetId}} sender={{senderConnId}} owner={{owner}}\");");
+                            sb.AppendLine("                        return;");
+                            sb.AppendLine("                    }");
+                            sb.AppendLine("                }");
+                        }
                         sb.AppendLine($"                o.{rpc.Name}_Implementation({PrivateArgList(rpc)}{implSuffix});");
                         sb.AppendLine("            }");
                         sb.AppendLine("            catch (global::System.Exception e) { UnityEngine.Debug.LogException(e); }");
