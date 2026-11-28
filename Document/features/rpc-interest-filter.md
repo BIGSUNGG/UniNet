@@ -62,9 +62,9 @@ Debug.Log($"RPC 브로드캐스트 건너뜀 {UniNetManager.Server.BroadcastSkip
 
 ## 테스트 / 검증
 
-`Sandbox/Assets/Tests/EditMode/InterestFilterTests.cs` 10종 — 기본값 계약, off 일 때 수신자 수 불변·`ReferenceEquals` 로 채널 원본 동일(데코레이터 할당 0), on 일 때 관심 셀 밖 연결 제외, 자기 오브젝트 반경 0 포함, 미스폰 연결 기본 제외 + `IncludeUnspawnedObservers` 포함, 어댑터 예외 시 전송 0 + 카운터(프레임 계속), 프레임 내 캐시로 판정 1회, 시스템 와이어(`methodId < 64`)는 필터가 켜져도 판정 없이 통과, `MaxCellsPerObject` → 반경 표(1~8→0·9→1·25→2·1089→16·상한).
+`Sandbox/Assets/Tests/EditMode/InterestFilterTests.cs` 9종 — 기본값 계약, off 일 때 수신자 수 불변·`ReferenceEquals` 로 채널 원본 동일(데코레이터 할당 0), on 일 때 관심 셀 밖 연결 제외, 자기 오브젝트 반경 0 포함, 미스폰 연결 기본 제외 + `IncludeUnspawnedObservers` 포함, 어댑터 예외 시 전송 0 + 카운터(프레임 계속), 프레임 내 캐시로 판정 1회, 시스템 와이어(`methodId < 64`)는 필터가 켜져도 판정 없이 통과, `MaxCellsPerObject` → 반경 표(1~8→0·9→1·25→2·1089→16·상한).
 
-2026-11-29: 위 10종 통과(Unity 배치 EditMode 전체 424케이스·`Builds/tests-editmode-round2-fix2.xml`; 최초 구현 증거는 `Builds/tests-editmode-round2-f01.xml`).
+2026-11-29: 위 9종 통과(Unity 배치 EditMode 전체 424케이스·`Builds/tests-editmode-round2-fix2.xml`; 최초 구현 증거는 `Builds/tests-editmode-round2-f01.xml`). OFF 판정 캐시 할당 0 계약은 `AuditRound2ContractTests` 가 리플렉션으로 따로 고정한다.
 
 ## 변경 이력
 

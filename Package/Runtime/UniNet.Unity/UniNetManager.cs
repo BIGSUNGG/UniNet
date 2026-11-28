@@ -123,7 +123,7 @@ namespace UniNet.Unity
         {
             server.ApplyOptions(resolved);
             // F01 — pre-start configuration becomes the running server's options (same instance: flipping Enabled mid-session
-            // still works; the per-connection decorator is chosen when a connection attaches).
+            // still works — the send path reads the option on every send and rebuilds the decorator chain).
             server.InterestFilter = UniNetEnvironment.PendingInterestFilter;
         }
 

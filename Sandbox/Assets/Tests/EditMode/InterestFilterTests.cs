@@ -56,7 +56,7 @@ namespace UniNet.Tests
         public void 켜면_관심_셀_밖_연결은_제외된다()
         {
             var server = new NetworkServer();
-            server.InterestFilter.Enabled = true;   // before attach — the decorator is chosen at attach time
+            server.InterestFilter.Enabled = true;   // read on every send — attaching first would change nothing
             server.InterestFilter.CellSize = 64f;   // x=10 → cell 0, x=500 → cell 7
             server.InterestFilter.MaxCellsPerObject = 9;   // radius 1 cell
 
