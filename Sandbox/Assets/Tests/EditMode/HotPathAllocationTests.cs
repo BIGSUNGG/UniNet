@@ -182,6 +182,44 @@ namespace UniNet.Tests
             Assert.AreNotEqual(0u, othersMask & (1u << 2), "SkipOwner(TeamId) — 비소유자 뷰 포함");
         }
 
+        // ── PERF-001 — the single-object replicate receiver must not copy the whole frame ───────────
+
+        [Test]
+        public void 단일_복제_수신기는_페이로드를_통째로_복사하지_않는다()
+        {
+            // PERF-001 removed `r.ReadBytes(r.Remaining).ToArray()` from the generated receiver: that call was the ONLY
+            // payload-sized allocation on the receive path. Measure exactly that call — not the whole frame — so the
+            // verdict is deterministic: pre-fix the copy allocates (payload − 9) bytes, post-fix only the queued apply
+            // closure remains (hundreds of bytes), far below the copy it replaced.
+            const int PayloadSize = 64 * 1024;   // large enough that the replaced copy dwarfs any incidental allocation
+            const int HeaderBytes = 9;           // netId(8) + subId(1) before the delta slice — what ReadBytes(Remaining) copied
+
+            UniNetEnvironment.SetServer(null);
+            var client = new NetworkClient();
+            UniNetEnvironment.SetClient(client);
+            var player = Track(new GameObject("perf001-receiver").AddComponent<SpawnablePlayer>());
+            client.Register(player.NetId, new object[] { player });   // subId 0 — the receiver's lookup target
+
+            byte[] payload = new byte[PayloadSize];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(payload, player.NetId);
+            payload[8] = 0;   // subId
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(HeaderBytes), 1u);   // field mask — Score
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(HeaderBytes + 4), 77);
+
+            // warm-up: JIT + first main-queue segment, so the measured call pays only the steady-state cost
+            global::UniNet.Generated.UniNetClientHub.__Replicate_UniNet_Tests_SpawnablePlayer_Requested(1, payload);
+            UniNetEnvironment.PumpMain();
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            global::UniNet.Generated.UniNetClientHub.__Replicate_UniNet_Tests_SpawnablePlayer_Requested(1, payload);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            UniNetEnvironment.PumpMain();   // the delta apply runs here — outside the measured region
+
+            Assert.AreEqual(77, player.Score, "전제: 델타가 실제로 적용됐다 (수신기가 빈 통과가 아니다)");
+            Assert.Less(allocated, (long)PayloadSize - HeaderBytes,
+                $"수신기 구간 할당 {allocated}B — 전체 페이로드 복사({PayloadSize - HeaderBytes}B)가 남아 있으면 실패한다");
+        }
+
         /// <summary>R1-F10 probe — a framework-free object with a cull policy and a COUNTING spawn-transform provider.</summary>
         private sealed class CountingCullProbe : IUniNetReplicationPolicy, IUniNetSpawnTransform
         {
