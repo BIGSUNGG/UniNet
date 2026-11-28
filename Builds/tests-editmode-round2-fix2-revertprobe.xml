@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="20" result="Failed(Child)" total="20" passed="18" failed="2" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-11-28 21:52:38Z" end-time="2026-11-28 21:52:39Z" duration="0.1826946">
+  <test-suite type="TestSuite" id="1000" name="Sandbox" fullname="Sandbox" runstate="Runnable" testcasecount="424" result="Failed" site="Child" start-time="2026-11-28 21:52:38Z" end-time="2026-11-28 21:52:39Z" duration="0.182695" total="20" passed="18" failed="2" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="EditMode" />
+    </properties>
+    <failure>
+      <message><![CDATA[One or more child tests had errors]]></message>
+    </failure>
+    <test-suite type="Assembly" id="1499" name="UniNet.Tests.EditMode.dll" fullname="C:/Projects/DS/UniNet/Sandbox/Library/ScriptAssemblies/UniNet.Tests.EditMode.dll" runstate="Runnable" testcasecount="424" result="Failed" site="Child" start-time="2026-11-28 21:52:38Z" end-time="2026-11-28 21:52:39Z" duration="0.169624" total="20" passed="18" failed="2" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="49864" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <failure>
+        <message><![CDATA[One or more child tests had errors]]></message>
+      </failure>
+      <test-suite type="TestSuite" id="1500" name="UniNet" fullname="UniNet" runstate="Runnable" testcasecount="424" result="Failed" site="Child" start-time="2026-11-28 21:52:38Z" end-time="2026-11-28 21:52:39Z" duration="0.166890" total="20" passed="18" failed="2" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <failure>
+          <message><![CDATA[One or more child tests had errors]]></message>
+        </failure>
+        <test-suite type="TestSuite" id="1501" name="Tests" fullname="UniNet.Tests" runstate="Runnable" testcasecount="424" result="Failed" site="Child" start-time="2026-11-28 21:52:38Z" end-time="2026-11-28 21:52:39Z" duration="0.164640" total="20" passed="18" failed="2" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <failure>
+            <message><![CDATA[One or more child tests had errors]]></message>
+          </failure>
+          <test-suite type="TestFixture" id="1133" name="InterestFilterTests" fullname="UniNet.Tests.InterestFilterTests" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" testcasecount="9" result="Passed" start-time="2026-11-28 21:52:38Z" end-time="2026-11-28 21:52:39Z" duration="0.105859" total="9" passed="9" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1142" name="관심_반경_표는_옵션_값에서_문서대로_유도된다" fullname="UniNet.Tests.InterestFilterTests.관심_반경_표는_옵션_값에서_문서대로_유도된다" methodname="관심_반경_표는_옵션_값에서_문서대로_유도된다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="1403809157" result="Passed" start-time="2026-11-28 21:52:38Z" end-time="2026-11-28 21:52:38Z" duration="0.026020" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1134" name="기본값은_꺼짐이고_판정_비용이_없다" fullname="UniNet.Tests.InterestFilterTests.기본값은_꺼짐이고_판정_비용이_없다" methodname="기본값은_꺼짐이고_판정_비용이_없다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="2085527620" result="Passed" start-time="2026-11-28 21:52:38Z" end-time="2026-11-28 21:52:39Z" duration="0.008274" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1135" name="꺼져_있으면_수신자_수가_그대로이고_채널이_감싸지지_않는다" fullname="UniNet.Tests.InterestFilterTests.꺼져_있으면_수신자_수가_그대로이고_채널이_감싸지지_않는다" methodname="꺼져_있으면_수신자_수가_그대로이고_채널이_감싸지지_않는다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="697722875" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.031662" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1138" name="미스폰_연결은_기본_제외되고_옵션으로_포함된다" fullname="UniNet.Tests.InterestFilterTests.미스폰_연결은_기본_제외되고_옵션으로_포함된다" methodname="미스폰_연결은_기본_제외되고_옵션으로_포함된다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="1715719531" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.006067" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1141" name="시스템_와이어는_필터가_켜져도_그대로_통과한다" fullname="UniNet.Tests.InterestFilterTests.시스템_와이어는_필터가_켜져도_그대로_통과한다" methodname="시스템_와이어는_필터가_켜져도_그대로_통과한다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="1577374230" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.001772" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1139" name="어댑터가_던지면_그_브로드캐스트만_전송하지_않는다" fullname="UniNet.Tests.InterestFilterTests.어댑터가_던지면_그_브로드캐스트만_전송하지_않는다" methodname="어댑터가_던지면_그_브로드캐스트만_전송하지_않는다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="254519320" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.004085" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1137" name="자기_오브젝트는_반경_0에서도_받는다" fullname="UniNet.Tests.InterestFilterTests.자기_오브젝트는_반경_0에서도_받는다" methodname="자기_오브젝트는_반경_0에서도_받는다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="1495200393" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.001222" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1136" name="켜면_관심_셀_밖_연결은_제외된다" fullname="UniNet.Tests.InterestFilterTests.켜면_관심_셀_밖_연결은_제외된다" methodname="켜면_관심_셀_밖_연결은_제외된다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="496484706" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.000779" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1140" name="판정은_프레임_안에서_한_번만_평가된다" fullname="UniNet.Tests.InterestFilterTests.판정은_프레임_안에서_한_번만_평가된다" methodname="판정은_프레임_안에서_한_번만_평가된다" classname="UniNet.Tests.InterestFilterTests" runstate="Runnable" seed="1450207373" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.007282" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1205" name="NetworkProfilerTests" fullname="UniNet.Tests.NetworkProfilerTests" classname="UniNet.Tests.NetworkProfilerTests" runstate="Runnable" testcasecount="11" result="Failed" site="Child" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.038606" total="11" passed="9" failed="2" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <failure>
+              <message><![CDATA[One or more child tests had errors]]></message>
+            </failure>
+            <test-case id="1206" name="기본값은_꺼짐이고_수집도_오버레이도_없다" fullname="UniNet.Tests.NetworkProfilerTests.기본값은_꺼짐이고_수집도_오버레이도_없다" methodname="기본값은_꺼짐이고_수집도_오버레이도_없다" classname="UniNet.Tests.NetworkProfilerTests" runstate="Runnable" seed="2088825334" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.002931" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1207" name="꺼져_있으면_아무것도_세지_않고_채널도_감싸지_않는다" fullname="UniNet.Tests.NetworkProfilerTests.꺼져_있으면_아무것도_세지_않고_채널도_감싸지_않는다" methodname="꺼져_있으면_아무것도_세지_않고_채널도_감싸지_않는다" classname="UniNet.Tests.NetworkProfilerTests" runstate="Runnable" seed="1666615037" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.003798" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1212" name="수신_바이트는_기존_트래픽_카운터_델타로_잡힌다" fullname="UniNet.Tests.NetworkProfilerTests.수신_바이트는_기존_트래픽_카운터_델타로_잡힌다" methodname="수신_바이트는_기존_트래픽_카운터_델타로_잡힌다" classname="UniNet.Tests.NetworkProfilerTests" runstate="Runnable" seed="130287449" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.001095" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1214" name="오버레이_대역폭은_표본_시각_차로_계산한다" fullname="UniNet.Tests.NetworkProfilerTests.오버레이_대역폭은_표본_시각_차로_계산한다" methodname="오버레이_대역폭은_표본_시각_차로_계산한다" classname="UniNet.Tests.NetworkProfilerTests" runstate="Runnable" seed="118674576" result="Failed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.007203" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <failure>
+                <message><![CDATA[  3 KiB / 1 초 = 3 KB/s
+  Expected: 3.0d +/- 1.0000000000000001E-09d
+  But was:  0.0024979184013322231d
+]]></message>
+                <stack-trace><![CDATA[at UniNet.Tests.NetworkProfilerTests.오버레이_대역폭은_표본_시각_차로_계산한다 () [0x00093] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\NetworkProfilerTests.cs:234
+]]></stack-trace>
+              </failure>
+            </test-case>
+            <test-case id="1216" name="오버레이는_설정이_켜져야만_그려진다" fullname="UniNet.Tests.NetworkProfilerTests.오버레이는_설정이_켜져야만_그려진다" methodname="오버레이는_설정이_켜져야만_그려진다" classname="UniNet.Tests.NetworkProfilerTests" runstate="Runnable" seed="168304027" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.000369" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1215" name="오버레이는_표본이_없으면_0_이고_한_표본은_1초로_나눈다" fullname="UniNet.Tests.NetworkProfilerTests.오버레이는_표본이_없으면_0_이고_한_표본은_1초로_나눈다" methodname="오버레이는_표본이_없으면_0_이고_한_표본은_1초로_나눈다" classname="UniNet.Tests.NetworkProfilerTests" runstate="Runnable" seed="1948115045" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.000472" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1210" name="오브젝트_상위_N_은_송신량_내림차순이다" fullname="UniNet.Tests.NetworkProfilerTests.오브젝트_상위_N_은_송신량_내림차순이다" methodname="오브젝트_상위_N_은_송신량_내림차순이다" classname="UniNet.Tests.NetworkProfilerTests" runstate="Runnable" seed="53883360" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.006062" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1213" name="창이_되감겨도_프레임은_오래된_순서다" fullname="UniNet.Tests.NetworkProfilerTests.창이_되감겨도_프레임은_오래된_순서다" methodname="창이_되감겨도_프레임은_오래된_순서다" classname="UniNet.Tests.NetworkProfilerTests" runstate="Runnable" seed="332988393" result="Failed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.000951" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <failure>
+                <message><![CDATA[  가장 오래된 = 3번째 표본
+  Expected: 12
+  But was:  13
+]]></message>
+                <stack-trace><![CDATA[at UniNet.Tests.NetworkProfilerTests.창이_되감겨도_프레임은_오래된_순서다 () [0x00069] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\NetworkProfilerTests.cs:212
+]]></stack-trace>
+              </failure>
+            </test-case>
+            <test-case id="1211" name="창이_차면_CSV_헤더와_행을_기록한다" fullname="UniNet.Tests.NetworkProfilerTests.창이_차면_CSV_헤더와_행을_기록한다" methodname="창이_차면_CSV_헤더와_행을_기록한다" classname="UniNet.Tests.NetworkProfilerTests" runstate="Runnable" seed="586909809" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.011628" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1208" name="켜면_송신_바이트와_메시지가_채널_RPC_별로_잡힌다" fullname="UniNet.Tests.NetworkProfilerTests.켜면_송신_바이트와_메시지가_채널_RPC_별로_잡힌다" methodname="켜면_송신_바이트와_메시지가_채널_RPC_별로_잡힌다" classname="UniNet.Tests.NetworkProfilerTests" runstate="Runnable" seed="1580778337" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.000964" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1209" name="프레임_배열_길이는_창_크기와_같다" fullname="UniNet.Tests.NetworkProfilerTests.프레임_배열_길이는_창_크기와_같다" methodname="프레임_배열_길이는_창_크기와_같다" classname="UniNet.Tests.NetworkProfilerTests" runstate="Runnable" seed="1356632595" result="Passed" start-time="2026-11-28 21:52:39Z" end-time="2026-11-28 21:52:39Z" duration="0.000535" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[Saving results to: C:/Projects/DS/.crew/logs/r2b-revertprobe.xml
+]]></output>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>

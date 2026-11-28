@@ -34,7 +34,9 @@ Debug.Log($"RPC 브로드캐스트 건너뜀 {UniNetManager.Server.BroadcastSkip
 1. **스폰 여부** — 대상 오브젝트가 그 연결에 스폰되어 있다(= `NetworkServer` 의 가시 집합에 있다). `IncludeUnspawnedObservers = true` 면 이 조건을 생략한다.
 2. **관심 셀** — 연결의 관찰 위치(그 연결의 **플레이어 오브젝트** 위치, 없으면 `SetViewerPosition` 값)가 대상 오브젝트의 격자 셀에서 `MaxCellsPerObject` 가 허용하는 반경 안에 있다.
 
-`MaxCellsPerObject` → 반경 변환: `side = sqrt(MaxCellsPerObject)` 를 홀수로 올림(최대 33), `radius = (side-1)/2` 셀. 기본 9 는 3×3 = 반경 1 셀(`CellSize` 64 → 약 64 m 이내), 1 은 반경 0(자기 셀만), 25 는 5×5(반경 2).
+`MaxCellsPerObject` → 반경 변환: `side = floor(sqrt(MaxCellsPerObject))`, 짝수면 1 감소(최소 1), 최대 33 — `radius = (side-1)/2` 셀. 기본 9 는 side 3 = 3×3 = 반경 1 셀(`CellSize` 64 → 약 64 m 이내), 1~8 은 side 1 = 반경 0(자기 셀만), 25 는 5×5(반경 2), 1089 이상은 상한(반경 16). 표 경계값은 `InterestFilterTests` 가 고정한다.
+
+자기 오브젝트 특례 분기는 두지 않는다: 연결의 관찰 위치가 곧 대상 오브젝트의 셀이므로(같은 `TryGetObjectCellXZ` 결과) delta 0 이고 반경 0 에서도 판정이 참이다. `자기_오브젝트는_반경_0에서도_받는다` 가 이 계약을 고정한다.
 
 **fail-open 규칙**(필터가 조용히 트래픽을 없애지 않도록):
 
@@ -46,9 +48,10 @@ Debug.Log($"RPC 브로드캐스트 건너뜀 {UniNetManager.Server.BroadcastSkip
 
 - **훅 위치**: `ServerConnection.Channel` 이 지연 데코레이터(`FilteringSystemChannel`)를 돌려준다. 생성 코드의 브로드캐스트 루프는 `conn.Channel.UniNetSend(...)` 를 호출하므로 생성기 변경 0 으로 가로챌 수 있다. 원본 채널은 `ServerConnection.RawChannel`(internal)로 남아 있고, **연결 해제·강제 종료 경로는 원본을 쓴다**(`HubBase` 캐스팅이 필요하므로 데코레이터를 넘기면 안 된다).
 - **판정 단위**: 게임 RPC 만 대상(`methodId >= UniNetWireIds.ReservedMethodIdBoundary` = 64). 시스템 와이어(7/8/10/12/15 등)는 그대로 통과한다. 페이로드 앞 8바이트가 netId(생성기 인코딩 계약)이므로 본문 파싱 없이 읽는다.
-- **프레임 내 캐시**: 판정 결과를 `(연결, 오브젝트)` 키로 캐시하고 **매 복제 틱 시작**(`TickReplicationCore`)에 비운다. 한 프레임에 같은 오브젝트로 브로드캐스트가 여러 번 나가도 판정은 1회다. 캐시 상한 32K 항목, 넘으면 전체 비움.
+- **프레임 내 캐시**: 판정 결과를 `(연결, 오브젝트)` 키로 캐시하고 **매 복제 틱 시작**(`TickReplicationCore`)에 비운다. 한 프레임에 같은 오브젝트로 브로드캐스트가 여러 번 나가도 판정은 1회다. 캐시 상한 32K 항목, 넘으면 전체 비움. 캐시는 **첫 필터 판정 때 할당**되므로 꺼져 있으면 존재하지 않고, **송신 경로와 같은 메인 스레드에서만** 읽고 쓴다(판정을 지우는 복제 틱과 같은 스레드 → 잠금 없음). 다른 스레드가 읽는 건 `BroadcastSkippedCount` 뿐이며 `Volatile`/`Interlocked` 로 발행한다.
 - **필터 예외**: 그 브로드캐스트는 **그 연결로 전송하지 않고** `BroadcastSkippedCount` 를 증가시키고 `(연결,오브젝트)` 최초 1회 + 전역 5초 1회로 스로틀 로그를 남긴다. 예외가 프레임을 중단시키지 않는다(다음 연결·다음 브로드캐스트는 계속 진행).
-- **비용**: 켜져 있을 때 연결·오브젝트당 프레임 1회 `transform.position` 읽기 + 셀 정수 변환. 꺼져 있으면 `ServerConnection.Channel` 의 null 검사 1회뿐이고 데코레이터도 만들지 않는다.
+- **비용**: 켜져 있을 때 연결·오브젝트당 프레임 1회 `transform.position` 읽기 + 셀 정수 변환. 꺼져 있으면 `ServerConnection.Channel` 이 옵션 두 개(`ReceiverFilter` null-coalescing 검사, `NetworkProfiling.Enabled`)를 읽고 마스크를 비교한 뒤 `RawChannel` 을 그대로 돌려준다 — 데코레이터 생성·판정 캐시 할당 0.
+- **옵션 변경 시점**: 옵션은 **매 송신 시** 읽는다(채널 getter 가 마스크 변화를 보고 데코레이터 체인을 재구성). 세션 도중 `Enabled` 를 바꿔도 다음 송신부터 적용되며, 이전에 연결된 커넥션이 옛 체인에 묶이지 않는다.
 - **DRPC 위임 지점**: 판정 인터페이스는 `IReceiverFilterAdapter` 하나이고, DRPC 가 RPC-F11(수신자 필터) API 를 동봉하면 `NetworkServer` 내부 판정 대신 그 API 로 위임하는 어댑터 1개를 끼우면 된다(브로드캐스트 경로의 나머지는 불변).
 
 ### 알려진 한계 — 지향(targeted) 전송도 함께 걸린다
@@ -59,10 +62,11 @@ Debug.Log($"RPC 브로드캐스트 건너뜀 {UniNetManager.Server.BroadcastSkip
 
 ## 테스트 / 검증
 
-`Sandbox/Assets/Tests/EditMode/InterestFilterTests.cs` 7종 — 기본값 계약, off 일 때 수신자 수 불변·채널 미포장, on 일 때 관심 셀 밖 연결 제외, 자기 오브젝트 반경 0 포함, 미스폰 연결 기본 제외 + `IncludeUnspawnedObservers` 포함, 어댑터 예외 시 전송 0 + 카운터(프레임 계속), 프레임 내 캐시로 판정 1회.
+`Sandbox/Assets/Tests/EditMode/InterestFilterTests.cs` 10종 — 기본값 계약, off 일 때 수신자 수 불변·`ReferenceEquals` 로 채널 원본 동일(데코레이터 할당 0), on 일 때 관심 셀 밖 연결 제외, 자기 오브젝트 반경 0 포함, 미스폰 연결 기본 제외 + `IncludeUnspawnedObservers` 포함, 어댑터 예외 시 전송 0 + 카운터(프레임 계속), 프레임 내 캐시로 판정 1회, 시스템 와이어(`methodId < 64`)는 필터가 켜져도 판정 없이 통과, `MaxCellsPerObject` → 반경 표(1~8→0·9→1·25→2·1089→16·상한).
 
-2026-11-29: 위 7종 통과(Unity 배치 EditMode, `Builds/editmode-f01.xml`).
+2026-11-29: 위 10종 통과(Unity 배치 EditMode 전체 424케이스·`Builds/tests-editmode-round2-fix2.xml`; 최초 구현 증거는 `Builds/tests-editmode-round2-f01.xml`).
 
 ## 변경 이력
 
 - 2026-11-29 — 최초 구현 (F01, 기본 OFF, 와이어·생성 코드 불변)
+- 2026-11-29 — 라운드 2 리뷰 반영: 옵션 주석·문서 비용 문구를 실제(매 송신 옵션 재읽기)에 맞추고, 반경 유도 문구를 코드(floor·짝수 1 감소·상한 33)로 정정, 자기 오브젝트 특례 분기 제거(동작 불변 — 반경 0 테스트가 고정), 판정 캐시 지연 할당(OFF 할당 0), 테스트 3종 추가(시스템 와이어 통과·반경 표·off 채널 `ReferenceEquals`)
