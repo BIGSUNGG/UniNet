@@ -335,6 +335,16 @@ namespace UniNet.Core.Hosting
                     {
                         result = GraceResumeResult.UnknownToken;   // invalid/dead new connId — session survives for the genuine reconnect (terminal for this attempt)
                     }
+                    else if (!IsApprovedConnection(newConnId))
+                    {
+                        // SEC-001 — CON-001 approval is the last gate before a connection may touch game data, and the resume
+                        // request rides the hub constructor, so an unapproved (still-declaring, or probing) connection reaches
+                        // here. Consuming on that path would let a half-open connection burn the victim's window and walk off
+                        // with its ownership. Refuse RETRYABLY instead: a genuine client re-sends every 0.5 s (REC-001) once
+                        // its declaration is approved, so the legitimate reattach still converges.
+                        result = GraceResumeResult.SessionNotFound;
+                        retryableMs = SessionGraceSeconds > 0 ? SessionGraceSeconds * 1000.0 : 0;
+                    }
                     else
                     {
                         _graceSessions.Remove(token);   // consumed only on the verified success path
@@ -379,6 +389,17 @@ namespace UniNet.Core.Hosting
             // Pre-auth hardening — single index path (no lock, no copy, no fallback scan: a fallback would reintroduce the
             // registry-lock contention this index exists to remove). Detached/unknown connIds return null.
             return _connById.TryGetValue(connId, out var conn) ? conn : null;
+        }
+
+        /// <summary>Whether the connection exists, is live, and already passed the CON-001 version-approval gate.</summary>
+        private bool IsApprovedConnection(long connId)
+        {
+            lock (_gate)
+            {
+                for (int i = 0; i < _connections.Count; i++)
+                    if (_connections[i].ConnId == connId && !_connections[i].Disconnected) return _connections[i].VersionApproved;
+                return false;
+            }
         }
 
         private bool IsLiveConnection(long connId)
