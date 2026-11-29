@@ -208,6 +208,7 @@ UniNetManager.HostStop();                // 동기 조합 — 종료 직전 경�
 - 멱등 — 리슨 중이 아니면 아무것도 하지 않는다
 - 환경 정리 — `UniNetEnvironment`의 Server/Client/ClientSender 참조를 해제해 `IsServer`·`IsClient`가 즉시 false
 - **클라 세대 경계(F06)** — `ClientAsync`/`ReconnectAsync`는 새 클라 레지스트리 교체 전에 이전 세대 동적 미러를 정리한다. `ClientStop`도 클라 미러만 제거하며, 살아있는 호스트 서버 엔트리의 컴포넌트/GameObject와 실제로 같은 권위 원본은 보존한다(netId만 같다는 이유로 보존하지 않음). 서버 정지는 서버 동적 객체를 제거한다. PlayMode의 `Destroy`는 프레임 말까지 지연되며, 지연 파괴는 새 세대 레지스트리를 netId로 해제하지 않는다.
+- **동적 스윕의 다중 컴포넌트 안전성(ARCH-008)** — 스윕은 `NetworkBehaviour` 스냅샷을 순회하며 GameObject를 파괴하므로, 한 오브젝트의 두 컴포넌트가 두 슬롯을 차지하면 먼저 처리된 슬롯의 파괴가 뒤 슬론을 파괴된 컴포넌트로 만든다. 두 스윕(서버 정지·클라 미러 정리)은 파괴된 컴포넌트를 만나면 `continue` 로 건너뛰고 루프를 계속한다 — 예외가 `ServerStop`/`ServerStopAsync` 밖으로 새어 남은 동적 오브젝트가 사라지지 않는 일이 없다.
 - **드라이버 수명(F08)** — `Ensure`의 `sceneLoaded` 구독은 실제 드라이버 `OnDestroy`에서 해제된다. 반복 Ensure는 멱등, 파괴/재생성은 구독을 누적하지 않는다.
 - 게임은 `OnApplicationQuit`(또는 컴포넌트 비활성)에서 동기 버전을 호출한다 — 예: Sandbox `ArenaBootstrap`
 - 정지 경로에서는 이미 닫힌 세션으로의 잔여 송신이 InvalidOperationException(“세션이 끊겨…”)로 실패할 수 있다 —

@@ -447,6 +447,7 @@ namespace UniNet.Unity
         {
             foreach (var nb in UnityEngine.Object.FindObjectsByType<NetworkBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
+                if (nb == null || nb.gameObject == null) continue;   // sibling component of a GameObject destroyed earlier in this sweep (multi-component) — already gone
                 if (!nb.IsDynamicSpawn) continue;
                 if (Application.isPlaying) UnityEngine.Object.Destroy(nb.gameObject);
                 else UnityEngine.Object.DestroyImmediate(nb.gameObject);   // edit mode (batch validation) — Destroy is not allowed there
