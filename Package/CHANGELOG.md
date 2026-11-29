@@ -1,3 +1,11 @@
+## 0.27.2
+
+Round 4 수렴 수정(패치).
+
+- **수정**: `UNI-ARCH-010` — 동기 `ServerStop()` 이 `ServerStopAsync` 와 같은 게이트를 쓰도록 맞춰, 리슨 중이 아닐 때 동적 미러를 건드리지 않는다(공개 문서 계약과 일치).
+- **의존성 갱신**: DRPC 3.8.2 · Communication 2.9.3 · MessageProtocol 3.3.2 동봉.
+- **검증**: EditMode 430 / 통과 429 / 실패 0 / 건너뜀 1, 어셈블리 로드 오류 0, 2프로세스 스모크 PASS 8 · FAIL 0.
+
 ## 0.27.1
 
 Round 3 수렴 수정(패치).

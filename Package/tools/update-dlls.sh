@@ -12,18 +12,18 @@ REPO_ROOT="$(cd "$PKG_ROOT/.." && pwd)"
 
 # 기반 스택 버전 고정 — 갱신 시 여기만 바꾼다
 declare -A VERSIONS=(
-  [Communication.Network.RUDP.Client]=2.9.2
-  [Communication.Network.RUDP.Server]=2.9.2
-  [Communication.Network.RUDP.Shared]=2.9.2
-  [Communication.Shared]=2.9.2
-  [DRPC.Attribute]=3.8.1
-  [DRPC.Client]=3.8.1
-  [DRPC.Server]=3.8.1
-  [DRPC.Shared]=3.8.1
-  [DRPC.CodeGenerator]=3.8.1
-  [MessageProtocol]=3.3.1
-  [MessageProtocol.CodeGenerator]=3.3.1
-  [MessageProtocol.Core]=3.3.1
+  [Communication.Network.RUDP.Client]=2.9.3
+  [Communication.Network.RUDP.Server]=2.9.3
+  [Communication.Network.RUDP.Shared]=2.9.3
+  [Communication.Shared]=2.9.3
+  [DRPC.Attribute]=3.8.2
+  [DRPC.Client]=3.8.2
+  [DRPC.Server]=3.8.2
+  [DRPC.Shared]=3.8.2
+  [DRPC.CodeGenerator]=3.8.2
+  [MessageProtocol]=3.3.2
+  [MessageProtocol.CodeGenerator]=3.3.2
+  [MessageProtocol.Core]=3.3.2
   [LiteNetLib]=2.1.4
   [BouncyCastle.Cryptography]=2.7.0
   # DRPC 3.8.1 관측성(Meter/ActivitySource) 하드 의존 — Unity 6000.0 Managed 미제공이라 동봉 필수
