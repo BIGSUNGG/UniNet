@@ -1,3 +1,23 @@
+## 0.27.0
+
+**Round 2 — RPC interest filter and network profiler, both opt-in and off by default, plus the DRPC 3.8.0 / Communication 2.9.0 / MessageProtocol 3.3.0 dependency refresh.**
+
+### Added
+
+- **RPC interest filter (`RpcInterestFilter`, UNI-F01)** — opt-in (`InterestFilterOptions.Enabled`, default `false`) broadcast pruning by observer cell (`CellSize` 64, `MaxCellsPerObject` 9 → radius from 0 to 16, documented floor/even-1/max-33 rule) and spawn state, wired to DRPC 3.8.0's `RpcEndpointOptions.ReceiverFilter` hook. Options are read on every send, the verdict cache is allocated lazily (off = no allocation), and `IReceiverFilterAdapter` lets a project supply its own predicate.
+- **Network profiler and overlay (`NetworkProfiling`, UNI-F09)** — opt-in (`NetworkProfilerOptions.Enabled`, default `false`) per-frame/channel/object/RPC/connection send breakdown with a fixed ring buffer (`SampleWindowFrames` 120), CSV export that stays time-ordered across ring wrap, and an opt-in `OnGUI` overlay whose KB/s uses the span between the oldest and newest samples.
+- **Vendored dependency refresh** — `Package/Runtime/Dependencies` now carries DRPC 3.8.0, Communication 2.9.0 and MessageProtocol 3.3.0, plus `System.Diagnostics.DiagnosticSource` 8.0.1 and `System.Runtime.CompilerServices.Unsafe` 6.0.0 (hard dependencies of DRPC 3.8.0 instrumentation). `Package/tools/update-dlls.sh` pins all 14 files.
+
+### Fixed
+
+- Interest filter option comments and docs now describe the real contract (read on every send, not fixed at attach time); test and document counts corrected.
+- Two previously untested contracts are now pinned by EditMode tests: no verdict-cache allocation while the filter is off, and CSV rows remain time-ordered after the ring wraps.
+
+### Verification
+
+- Unity 6000.0.83f1 batchmode EditMode: **426 total / 425 passed / 0 failed / 1 pre-existing skip**, no assembly load errors.
+- Two-process smoke (`Builds/run2proc.sh`): **PASS 8 / FAIL 0**, `CLIENT_EXIT=0`, `SERVER_EXIT=0`.
+
 ## 0.26.0
 
 **Round 1 audit — security, performance, structure hardening plus sibling-package refresh (wire formats unchanged; no client migration).**
