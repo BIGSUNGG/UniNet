@@ -34,8 +34,8 @@ namespace UniNet.Core.Hosting
         /// <summary>
         /// F01 — tuning for the built-in receiver filter. Replacing this instance (or editing it) is the documented way
         /// to turn the filter on; <see cref="UniNetManager.InterestFilter"/> publishes the pending instance here at start.
-        /// Assigning null means "no options" — the filter reads as off, so a later send never faults outside the filter's
-        /// own exception isolation (round 3 SEC-004).
+        /// Assigning null means "no options" — the built-in verdict reads as off (a custom <see cref="ReceiverFilter"/>
+        /// still decides), so a later send never faults outside the filter's own exception isolation (round 3 SEC-004).
         /// </summary>
         public InterestFilterOptions InterestFilter { get; set; } = new InterestFilterOptions();
 

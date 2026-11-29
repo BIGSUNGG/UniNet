@@ -10,9 +10,10 @@ namespace UniNet.Tests
     /// <c>nb.gameObject</c> on every dynamic spawn. Two components on one GameObject occupy two snapshot entries; the
     /// first entry's DestroyImmediate takes the whole GameObject, so the second entry is a destroyed component and the
     /// read throws MissingReferenceException — the sweep dies mid-loop, every later dynamic object survives, and the
-    /// exception escapes ServerStop()/ServerStopAsync() (EditMode: DestroyImmediate; PlayMode: deferred Destroy would
-    /// also delete a sibling before the loop reaches it). The client twin already skipped destroyed components; this
-    /// pins the same guard on the server sweep, with a third object after the destroyed pair proving the loop continues.
+    /// exception escapes ServerStop()/ServerStopAsync() (EditMode: DestroyImmediate; the PlayMode evidence is the
+    /// shutdown path, where a destroyed sibling component can still sit in the snapshot). The client twin already
+    /// skipped destroyed components; this pins the same guard on the server sweep, with a third object after the
+    /// destroyed pair proving the loop continues.
     /// </summary>
     public sealed class AuditRound3SweepTests
     {
