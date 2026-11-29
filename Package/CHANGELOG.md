@@ -1,3 +1,12 @@
+## 0.27.3
+
+Round 5 수렴 수정(패치).
+
+- **수정**: `UNI-ARCH-014` — `LogThrottle` 테스트 훅(`ResetForTests`/`AgeForTests`)이 라운드 2 에 추가된 receiver-filter fault 창까지 리셋·에이징하도록 맞추고 계약 테스트를 추가.
+- **문서 정합**: `UNI-ARCH-013` — 의존성 버전이 박힌 4곳을 핀과 동기화하고, 재발 방지로 `Package/tools/update-dlls.sh` 가 문서 버전을 자동 동기화하며 `validate-package.sh` 가 핀·실물·문서를 대조한다.
+- **의존성 갱신**: DRPC 3.8.3 · Communication 2.9.4 · MessageProtocol 3.3.3 동봉.
+- **검증**: EditMode 431 / 통과 430 / 실패 0 / 건너뜀 1, 어셈블리 로드 오류 0, 2프로세스 스모크 PASS 8 · FAIL 0.
+
 ## 0.27.2
 
 Round 4 수렴 수정(패치).

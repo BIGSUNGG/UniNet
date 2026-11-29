@@ -82,8 +82,8 @@
 ## 외부 의존성
 
 - Unity **6000.0.83f1** (6.0 LTS, 샌드박스 고정)
-- DRPC 3.8.2·MessageProtocol 3.3.2·Communication(RUDP) 2.9.3 — **패키지 참조 고정** (ADR-0003), **netstandard2.1 DLL·소스젠 3종을 패키지에 동봉**해 Unity에 공급 (ADR-0021 — DLL 캡슐 UPM, Git URL 배포)
-- **관측성 전이 의존 2종 동봉** — DRPC 3.8.2·Communication 2.9.3 은 `System.Diagnostics.DiagnosticSource`(Activity/Meter)를 직접 참조하고 그 netstandard2.0 빌드가 `System.Runtime.CompilerServices.Unsafe` 를 요구한다. Unity 6000.0 Managed 에 두 어셈블리가 없어 동봉하지 않으면 플러그인 로드가 실패한다(2026-11-29)
+- DRPC 3.8.3·MessageProtocol 3.3.3·Communication(RUDP) 2.9.4 — **패키지 참조 고정** (ADR-0003), **netstandard2.1 DLL·소스젠 3종을 패키지에 동봉**해 Unity에 공급 (ADR-0021 — DLL 캡슐 UPM, Git URL 배포)
+- **관측성 전이 의존 2종 동봉** — DRPC 3.8.3·Communication 2.9.4 은 `System.Diagnostics.DiagnosticSource`(Activity/Meter)를 직접 참조하고 그 netstandard2.0 빌드가 `System.Runtime.CompilerServices.Unsafe` 를 요구한다. Unity 6000.0 Managed 에 두 어셈블리가 없어 동봉하지 않으면 플러그인 로드가 실패한다(2026-11-29)
 - 그 외 라이브러리는 필요 시 추가 (ADR로 기록)
 
 ## 미정 사항
