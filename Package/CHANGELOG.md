@@ -10,6 +10,7 @@
 ### Changed
 
 - **Source generator 0.3.1 → 0.3.2** — the batch receiver reads the optional snapshot-stamp trailer and scopes `UniNetSnapshotClock` around the apply loop. Wire formats unchanged when `StampSnapshotTime` is off.
+- **Vendored dependency refresh — DRPC 3.9.0 · Communication 3.0.0 · MessageProtocol 3.4.0** — `Package/Runtime/Dependencies` and `Package/Runtime/UniNet.Unity/Analyzers` move from DRPC 3.8.3 / Communication 2.9.4 / MessageProtocol 3.3.3 to **3.9.0 / 3.0.0 / 3.4.0**. 13 files replaced: the 10 family DLLs (DRPC Attribute·Shared·Client·Server, Communication Shared + RUDP Shared·Client·Server, MessageProtocol + Core) plus the 3 source generators (`DRPC.CodeGenerator` 3.9.0, `MessageProtocol.CodeGenerator` 3.4.0, `UniNet.CodeGenerator` 0.3.2 rebuilt); every `.dll.meta` GUID is unchanged, so consumers keep their plugin settings on upgrade. Shipped `ProductVersion`s: `3.9.0+015f5b0…`, `3.0.0+9d5b29c…`, `3.4.0+c0b0778…`. The 4 remaining bundled files do **not** move — LiteNetLib 2.1.4, BouncyCastle.Cryptography 2.7.0, `System.Diagnostics.DiagnosticSource` 8.0.1 and `System.Runtime.CompilerServices.Unsafe` 6.0.0 are exactly what the new nuspecs require (mismatch 0). No UniNet public API, generator output or wire format changes: the package's own sources are untouched by this bump. `Package/tools/update-dlls.sh` pins the new versions and re-syncs the version figures in `Document/architecture.md` · `deployment.md` · `plan.md`.
 
 ### Fixed
 
@@ -20,8 +21,8 @@
 
 ### 검증
 
-- EditMode 459 / 통과 458 / 실패 0 / 건너뜀 1 (기준선 431 + 신규 28), `error CS` 0, `Unable to resolve reference` 0.
-- 2프로세스 스모크 PASS 8 · FAIL 0. `validate-package.sh --tag v0.28.0` PASS.
+- EditMode 459 / 통과 458 / 실패 0 / 건너뜀 1 (기준선 431 + 신규 28), `error CS` 0, `Unable to resolve reference` 0 — 값은 의존성 승격 **후** 재실행 실측이며 승격 전과 같다(테스트 수·케이스 결과 불변).
+- 2프로세스 스모크 PASS 8 · FAIL 0. `validate-package.sh --tag v0.28.0` PASS — 핀·동봉 실물 바이트·문서 표기 3중 대조 포함, 승격 후 재실행.
 
 ## 0.27.3
 

@@ -12,21 +12,21 @@ REPO_ROOT="$(cd "$PKG_ROOT/.." && pwd)"
 
 # 기반 스택 버전 고정 — 갱신 시 여기만 바꾼다
 declare -A VERSIONS=(
-  [Communication.Network.RUDP.Client]=2.9.4
-  [Communication.Network.RUDP.Server]=2.9.4
-  [Communication.Network.RUDP.Shared]=2.9.4
-  [Communication.Shared]=2.9.4
-  [DRPC.Attribute]=3.8.3
-  [DRPC.Client]=3.8.3
-  [DRPC.Server]=3.8.3
-  [DRPC.Shared]=3.8.3
-  [DRPC.CodeGenerator]=3.8.3
-  [MessageProtocol]=3.3.3
-  [MessageProtocol.CodeGenerator]=3.3.3
-  [MessageProtocol.Core]=3.3.3
+  [Communication.Network.RUDP.Client]=3.0.0
+  [Communication.Network.RUDP.Server]=3.0.0
+  [Communication.Network.RUDP.Shared]=3.0.0
+  [Communication.Shared]=3.0.0
+  [DRPC.Attribute]=3.9.0
+  [DRPC.Client]=3.9.0
+  [DRPC.Server]=3.9.0
+  [DRPC.Shared]=3.9.0
+  [DRPC.CodeGenerator]=3.9.0
+  [MessageProtocol]=3.4.0
+  [MessageProtocol.CodeGenerator]=3.4.0
+  [MessageProtocol.Core]=3.4.0
   [LiteNetLib]=2.1.4
   [BouncyCastle.Cryptography]=2.7.0
-  # DRPC 3.8.3 관측성(Meter/ActivitySource) 하드 의존 — Unity 6000.0 Managed 미제공이라 동봉 필수
+  # DRPC 3.9.0 관측성(Meter/ActivitySource) 하드 의존 — Unity 6000.0 Managed 미제공이라 동봉 필수
   [System.Diagnostics.DiagnosticSource]=8.0.1
   [System.Runtime.CompilerServices.Unsafe]=6.0.0
 )
@@ -46,7 +46,7 @@ for pkg in Communication.Network.RUDP.Client Communication.Network.RUDP.Server C
   extract "$pkg" "lib/netstandard2.1/*.dll" "$DEPS"
 done
 extract BouncyCastle.Cryptography "lib/netstandard2.0/*.dll" "$DEPS"
-# DRPC 3.8.3·Communication 2.9.4 은 System.Diagnostics.DiagnosticSource(Activity/Meter)를 직접 참조하고
+# DRPC 3.9.0·Communication 3.0.0 은 System.Diagnostics.DiagnosticSource(Activity/Meter)를 직접 참조하고
 # 그 netstandard2.0 빌드가 System.Runtime.CompilerServices.Unsafe 를 요구한다 — 두 DLL 모두 동봉한다.
 extract System.Diagnostics.DiagnosticSource "lib/netstandard2.0/*.dll" "$DEPS"
 extract System.Runtime.CompilerServices.Unsafe "lib/netstandard2.0/*.dll" "$DEPS"

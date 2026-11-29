@@ -9,7 +9,7 @@
 | 항목 | 상태 | 비고 |
 | --- | --- | --- |
 | 개발 환경 | **구축 완료** — Unity 6000.0.83f1 · NuGetForUnity 4.5.0 | 2026-09-14. 패키지 `Package/` 하위 + `file:../../Package` 참조 (ADR-0005 변경 이력 참고) |
-| 참조 방식 | **확정** — 패키지 고정 (ADR-0003) · 버전 확정: DRPC 3.8.3 / MessageProtocol 3.3.3 / Communication(RUDP) 2.9.4 | 로컬 소스 `unity-nuget/` |
+| 참조 방식 | **확정** — 패키지 고정 (ADR-0003) · 버전 확정: DRPC 3.9.0 / MessageProtocol 3.4.0 / Communication(RUDP) 3.0.0 | 로컬 소스 `unity-nuget/` |
 | RPC 계약 방식 | **확정** — 자동 생성 (ADR-0004) | UniNet 자체 소스젠 |
 | 공개 API 스타일 | **확정** — Mirror/Netcode류 속성 (`[ServerRpc]`·`[ClientRpc]`·`[MulticastRpc]`·`[Replicated(Notify)]`·`IsOwner`·`UniNetManager`) | 2026-09-14. 사용법 우선 확정 (ADR-0007) — RepNotify(이전값 1개 콜백)·MulticastRpc 확장 포함, `Sandbox/Assets/Scripts/` 사용법 + Package API 스텁, batch 컴파일 녹색 |
 | 어셈블리 구조 확정 | **확정(1차)** — `UniNet.Core`(순수 C#·Hosting 런타임) / `UniNet.Unity`(바인딩) / 독립 `CodeGenerator/`(dotnet·Roslyn 4.3) / 테스트 3종(Fixtures·EditMode·PlayMode) | ADR-0008. 스파이크 대상이던 소스젠 2종은 3.5.0 라인에서 Roslyn 4.3 메인라인 전환 확인(경고 소멸) |

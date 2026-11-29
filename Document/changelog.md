@@ -3,6 +3,12 @@
 의미 있는 모든 변경(기능 추가/수정/제거, 규약, 구조, 하네스)을 기록한다.
 형식: 날짜 그룹 아래 `### Added / Changed / Removed / Fixed`. 최신 날짜가 위로 오게 관리한다.
 
+## [2026-11-30]
+
+### Changed
+
+- **동봉 기반 스택 승격 — DRPC 3.9.0 · Communication 3.0.0 · MessageProtocol 3.4.0** — `Package/tools/update-dlls.sh` 핀을 3.8.3 / 2.9.4 / 3.3.3 → **3.9.0 / 3.0.0 / 3.4.0** 으로 올리고 스크립트를 실행해 `Package/Runtime/Dependencies`·`Package/Runtime/UniNet.Unity/Analyzers` 13파일을 교체했다(패밀리 lib DLL 10 + 소스젠 3 — `DRPC.CodeGenerator` 3.9.0 · `MessageProtocol.CodeGenerator` 3.4.0 · `UniNet.CodeGenerator` 0.3.2 재빌드, 크기 184 320 B 불변·바이트 차 143 = MVID/디버그 디렉터리). `.dll.meta` GUID 전건 불변, 새 파일 0. 실물 `ProductVersion` 실측: DRPC `3.9.0+015f5b0…` · Communication `3.0.0+9d5b29c…` · MessageProtocol `3.4.0+c0b0778…`. 서드파티·관측성 4종(LiteNetLib 2.1.4 · BouncyCastle 2.7.0 · DiagnosticSource 8.0.1 · Unsafe 6.0.0)은 새 nuspec 요구와 일치해 불변(불일치 0). 문서 드리프트 0 — `sync_doc_versions()` 가 [[architecture]]·[[deployment]]·[[plan]] 의 버전 표기를 새 핀으로 자동 동기화했고, `README.md`·`skills/uninet/SKILL.md` 는 애초에 버전 표기가 없어 변경 불필요(둘 다 재확인). 검증(승격 후 재실행): EditMode **459케이스 / 458통과 / 0실패 / 1건너뜀**, `error CS` 0 · `Unable to resolve reference` 0, 2프로세스 PASS 8 / FAIL 0, `validate-package.sh --tag v0.28.0` PASS.
+
 ## [2026-11-29]
 
 ### Added
