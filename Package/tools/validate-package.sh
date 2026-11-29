@@ -54,6 +54,54 @@ for f in "$PKG_ROOT/Runtime/UniNet.Unity/Analyzers/"*.dll; do
 done
 [ "$GEN_COUNT" -eq 3 ] || bad "소스젠 ${GEN_COUNT}종 (기대 3)"
 
+# --- 의존성 버전 동기 (UNI-ARCH-013) ---
+# 버전이 박히는 문서·스크립트를 한 목록으로 모아 핀(update-dlls.sh)·동봉 실물·문서 표기를 대조한다.
+# 범프에서 핀만 바꾸고 문서를 남기면 여기서 실패한다(0.27.1·0.27.2 두 범프가 문서 3종을 뒤처지게 둔 재발 방지).
+say "== 의존성 버전 동기 (핀·동봉 DLL·문서)"
+"$PY" - "$REPO" <<'EOF'
+import re, sys
+from pathlib import Path
+
+repo = Path(sys.argv[1])
+pkg = repo / "Package"
+# 버전이 박히는 곳 — 한 목록. changelog·00-INDEX 는 이력이라 대상이 아니다.
+SITES = ["Document/architecture.md", "Document/deployment.md", "Document/plan.md", "Package/tools/update-dlls.sh"]
+FAMILIES = ("DRPC", "Communication", "MessageProtocol")
+
+ok = True
+def bad(msg):
+    global ok
+    print("FAIL:", msg)
+    ok = False
+
+pins = dict(re.findall(r"^\s*\[([A-Za-z.]+)\]=(\d+\.\d+\.\d+)$", (pkg / "tools/update-dlls.sh").read_text(encoding="utf-8"), re.M))
+versions = {}
+for family in FAMILIES:
+    found = {v for k, v in pins.items() if k == family or k.startswith(family + ".")}
+    if len(found) != 1:
+        bad(f"{family}: pin versions disagree {sorted(found)}")
+        continue
+    versions[family] = found.pop()
+
+for dll in sorted((pkg / "Runtime/Dependencies").glob("*.dll")) + sorted((pkg / "Runtime/UniNet.Unity/Analyzers").glob("*.dll")):
+    for family, ver in versions.items():
+        if dll.name.startswith(family) and ver.encode() not in dll.read_bytes():
+            bad(f"{dll.name}: shipped assembly does not contain pinned version {ver}")
+
+mention = re.compile(r"(DRPC|Communication|MessageProtocol)(?:\.CodeGenerator|\(RUDP\))?[^0-9\n]{0,32}(\d+\.\d+\.\d+)")
+for site in SITES:
+    text = (repo / site).read_text(encoding="utf-8")
+    for family, ver in versions.items():
+        if ver not in text:
+            bad(f"{site}: missing {family} {ver} (pin mismatch)")
+    for m in mention.finditer(text):
+        if versions.get(m.group(1)) and m.group(2) != versions[m.group(1)]:
+            bad(f"{site}: '{m.group(0)}' but pin is {versions[m.group(1)]}")
+
+sys.exit(0 if ok else 1)
+EOF
+if [ $? -ne 0 ]; then FAIL=1; fi
+
 # --- UPM 표준 구조 ---
 say "== UPM 표준 구조"
 for f in "Samples~/Basics/BasicsSample.cs" "Documentation~/index.md" "LICENSE.md" "CHANGELOG.md"; do
