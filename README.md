@@ -60,6 +60,7 @@ Sister projects (bundled): [DS_Communication](https://github.com/BIGSUNGG/DS_Com
 - Ghost prevention — a registered object destroyed with a plain `Destroy` is detected and the destroy is propagated.
 - **Multiple `NetworkBehaviour`s per object** — two-level identity (`netId` + `SubId` slot); each component gets its own RPCs and replicated fields (up to 255 per object). Same-type duplicates are allowed.
 - **Network roles** — `IsServer` / `IsClient` / `IsOwner` on every behaviour model authority and ownership (UE's Authority / AutonomousProxy / SimulatedProxy as three booleans). Client and server share one API and branch on the role.
+- **Network parenting (`NetworkParent`, v0.28.0)** — hierarchies replicate server-authoritatively (mounting, carrying, attaching). Add the opt-in `NetworkParent` component and call `TrySetParent(parent)` / `TrySetParent(parent, localPosition, localRotation)` / `ClearParent()` on the server: the parent is replicated as an **identity** (netId + slot) plus the child's local pose as ordinary `[Replicated]` state, so delta batching, baselines, catch-up and interest filtering all apply and no new wire message is needed. Self and descendant targets are rejected (no cycles can enter the wire); clients resolve the parent through netId rather than a cached `Transform`, so the link survives scene transitions, late registration and re-spawning. Promotion policy is documented: a destroyed parent component detaches its children (world pose preserved) on the server, while Unity still destroys the GameObject hierarchy itself — call `ClearParent()` in your destroy path if the children must survive. See [Document/features/network-parent.md](Document/features/network-parent.md).
 
 ### Serialization control
 
@@ -81,6 +82,7 @@ Sister projects (bundled): [DS_Communication](https://github.com/BIGSUNGG/DS_Com
 - **`UniNetTime`** — server-authoritative monotonic clock, auto-synced to clients every second (EMA offset, anti-regression clamp). Query `UniNetTime.Now` anywhere.
 - **`NetworkTransform`** — a built-in component covering position replication, owner-side client prediction, and remote interpolation. You inject a `MoveSimulation<TInput, TState>` with your own input/state structs and a pure step rule (shared verbatim by the server and prediction), feed input every frame with `SetInput`, and gate simulation with `SimulationEnabled`. Stateful movement — jumps (gravity/velocity), dashes & rolls (timed windows, cooldowns), teleports — reconciles exactly via rollback + re-simulation (ADR-0038). Acks also reconcile the authoritative game state when positions already agree: one snapshot comparison per ack, a re-simulation only on real divergence — cooldowns and movement modes converge to the server even while standing still (v0.23.0). Ownership transfers (ADR-0030) are movement-safe: the engine resets the input stream and bumps a server-authoritative movement epoch on every real owner change, so the new owner's stream is adopted immediately and stale in-flight packets from the previous owner are rejected (ADR-0042). The `SimulationEnabled` gate is death-safe: entering the gate drops the unacknowledged prediction history (state/input survive), so a remote respawn re-anchors to the server position instead of rendering the pre-death trajectory (ADR-0049). Move input is adopted from the received frame slice (`INetworkMoveSimulation.AdoptInput(uint, ReadOnlySpan<byte>)`, a default interface method, so custom engines keep working unchanged) — the built-in `MoveSimulation` parses in place with no per-receive copy. By default the simulation holds the last input while the input queue starves (hold-last); pass `inputExpirySteps` to opt into server-side input expiry — after that many starved steps the input is sealed to `default` until fresh input arrives, stopping runaway movement for stalled or grace-session owners (ADR-0050).
 - **`SnapshotBuffer<T>`** — client interpolation buffer; render remote objects at `Now − InterpolationDelay` (default 0.12 s) so network jitter never reaches the screen.
+- **Snapshot tick stamps (opt-in, v0.28.0)** — set `UniNetManager` / `NetworkServer` `StampSnapshotTime = true` and every replication batch carries the server send time as an 8-byte trailer, which the generated receiver exposes to `NetworkTransform` as a **server-time axis** (`UniNetSnapshotClock`) instead of arrival time. Two snapshots 100 ms apart then interpolate on their real spacing regardless of jitter, and a late reliable baseline cannot poison the axis. The trailer is append-only and existing decoders stop after the entry count, so an updated server and an old client coexist with no protocol bump; the option defaults to **off** (wire byte-identical). See [Document/features/snapshot-tick-interpolation.md](Document/features/snapshot-tick-interpolation.md) and ADR-0060.
 - **Lag compensation** — opt in with `NetworkRewindHistory = true`; the server records position history, and hit-scan logic queries `GetHistoryPosition(serverTime)` against the shooter's (clamped) aim time.
 - **Grid visibility** — `SetVisibilityGrid(cellSize, radius)` spatially pre-filters objects with a cull distance set for large worlds (RepGraph-style); objects without `NetworkCullDistance` stay always relevant in every mode.
 
@@ -359,6 +361,27 @@ public sealed partial class Player : NetworkBehaviour
 // Server bootstrap — optional grid visibility for large worlds
 // (spatial pre-filter for objects with NetworkCullDistance > 0; cull=0 objects stay always relevant):
 server.SetVisibilityGrid(10f, 30f);
+```
+
+### Network parenting (hierarchy)
+
+```csharp
+// Opt-in: add NetworkParent next to your NetworkBehaviour (server-authoritative).
+public sealed partial class Carryable : NetworkBehaviour
+{
+    private NetworkParent _parent;
+    private void Awake() => _parent = GetComponent<NetworkParent>();
+
+    // Server only — returns false for null, self, or a descendant (cycle protection).
+    public bool Mount(NetworkBehaviour holder) => _parent.TrySetParent(holder);
+    public bool MountAt(NetworkBehaviour holder, Vector3 localPos, Quaternion localRot)
+        => _parent.TrySetParent(holder, localPos, localRot);
+    public void Drop() => _parent.ClearParent();
+}
+
+// Clients need no code: the link replicates as netId + slot, and the child is re-parented
+// (with its replicated local pose) wherever that object lives — including after a scene reload.
+// Read it with: _parent.HasParent / _parent.ParentNetId / _parent.CurrentParent
 ```
 
 ### Connection lifecycle events

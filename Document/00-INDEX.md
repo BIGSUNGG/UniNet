@@ -31,6 +31,8 @@
 - [[features/rpc-interest-filter|rpc-interest-filter]] — RPC 관심 필터: 브로드캐스트를 관심 셀·스폰 여부로 거르는 옵션(기본 OFF)·IReceiverFilterAdapter 위임 지점 (구현됨 — F01)
 - [[features/network-profiler|network-profiler]] — 네트워크 프로파일러·오버레이: 프레임/채널/오브젝트/RPC/연결별 송신 분해·직렬화 시간·OnGUI 오버레이·CSV (기본 OFF — F09)
 - [[features/fastarray-delta|fastarray-delta]] — 배열/리스트 요소 델타 동기화: 옵 인코딩·섀도 diff (구현됨 — 제너레이터 0.2.1, ADR-0020)
+- [[features/snapshot-tick-interpolation|snapshot-tick-interpolation]] — 스냅샷 틱 스탬프와 서버 시간축 보간: 배치 트레일러 8바이트 서버 시각·`NetworkServer.StampSnapshotTime`(기본 OFF)·`UniNetSnapshotClock` 앰비언트 적용 (구현됨 — 제너레이터 0.3.2, ADR-0060)
+- [[features/network-parent|network-parent]] — 네트워크 부모(계층 이동): `NetworkParent` 신원 기반 링크 복제·서버 권위 계층 변경·순환 거부·씬 전환 유지·승격 정책 (구현됨 — ADR-0061)
 
 ### examples/ — 예시 게임 문서
 
@@ -99,6 +101,8 @@
 - [[0048-소유권-이전-조건-필드-baseline-재전송]] — OWN-002: 소유권 이전 3경로(SetOwner/ResumeSession/ReassignOwnership)에 상태 전용 baseline 재전송(신규 owner isOwner=true·직전 owner false·관련성 게이트·즉시 캐치업 억제) — 신규 owner의 OwnerOnly/InitialOnly 누락과 이전 owner의 SkipOwner 기본값 고착 해소, RepNotify 올바른 prev 발화 (0.11.0)
 - [[0056-비소유-RPC-발신자-컨텍스트-RpcSender-주입]] — 비소유 ServerRpc 발신자 컨텍스트: `_Implementation`/`_Validate` 끝 RpcSender 선언 시 전송 계층 발신자 주입(위조 불가·와이어 불변)·진단 UNINET017/018 (0.24.0)
 - [[0057-additive-씬-동기화]] — additive 씬 동기화: LoadSceneAdditive/UnloadScene·활성 집합(base+additive)·한 번에 한 전환·조인 시퀀스 재생·언로드 파괴 선행·와이어 11 [mode][sceneName] 확장(구버전 핸드셰이크 거부) (0.24.0)
+- [[0060-스냅샷-틱-스탬프]] — 스냅샷 틱 스탬프: 와이어 13 배치 끝 8바이트 서버 시각 트레일러(추가 전용·기본 OFF)·클라이언트는 서버 시간축으로 보간·기존 디코더는 count 이후 바이트를 무시해 프로토콜 범프 없이 공존 (0.28.0)
+- [[0061-네트워크-부모]] — 네트워크 부모: `NetworkParent`가 부모 신원(netId+슬롯)+로컬 자세를 `[Replicated]` 상태로 복제·순환/자기 참조 서버 거부·씬 전환에도 링크 유지·부모 파괴 승격 정책 문서화 (0.28.0)
 
 ### deployment — 배포
 
@@ -110,6 +114,8 @@
 - `_templates/adr.md` — ADR 템플릿
 
 ## 최근 변경 (자세한 것은 [[changelog]])
+
+- 2026-11-29 — **L 기능 Wave 1 — 스냅샷 틱 스탬프(UNI-F05) · 네트워크 부모(UNI-F08)**: ① 복제 배치(와이어 13) 끝에 서버 송신 시각 8바이트 **추가 전용 트레일러**(`NetworkServer.StampSnapshotTime`, 기본 OFF) + 생성기가 `UniNetSnapshotClock` 앰비언트로 적용 구간에 노출 → `NetworkTransform` 이 **서버 시간축** 보간(도착시간축 옵트인 대체·`SnapshotBuffer` 가 시간 역행을 버려 늦은 기준선이 축을 오염시키지 못함). 기존 디코더는 `count` 이후 바이트를 읽지 않아 **프로토콜 범프 없이 구버전과 공존**. ② `NetworkParent` — 부모 **신원**(netId+슬롯)+자식 로컬 자세를 `[Replicated]` 상태로 복제(새 와이어 없음)·서버 권위 `TrySetParent/ClearParent`·자기/자손 거부(순환 차단)·클라 해석은 `NetworkClient.Get`이라 씬 전환·늦은 등록에도 링크 유지·부모 파괴 승격 정책 문서화. 패키지 0.28.0·생성기 0.3.2. [[features/snapshot-tick-interpolation]]·[[features/network-parent]]·ADR-0060·0061
 
 - 2026-11-29 — **벤더 형제 DLL 라운드 2 범프(DRPC 3.8.0 · Communication 2.9.0 · MessageProtocol 3.3.0)** — 게시본 nupkg 로 12개 교체 + **관측성 전이 의존 2종 신규 동봉**(`System.Diagnostics.DiagnosticSource` 8.0.1·`System.Runtime.CompilerServices.Unsafe` 6.0.0 — DRPC 3.8.0 의 Activity/Meter 직접 참조, Unity 6000.0 미제공). 기존 `.meta` GUID 불변·새 파일 쌍 2. EditMode 426(425통과/0실패/1기존 Ignore)·2프로세스 PASS 8/FAIL 0·정적 검증 PASS. **게이트 규칙**: 로드 실패 시 `total 0`+`Passed` 거짓 통과 — 총계 0 을 성공으로 보지 않는다
 

@@ -1,3 +1,21 @@
+## 0.28.0
+
+**L 기능 Wave 1 — snapshot tick interpolation and network parenting, both opt-in and off by default (generator 0.3.2).**
+
+### Added
+
+- **Snapshot tick stamp (`NetworkServer.StampSnapshotTime`, UNI-F05)** — when enabled, every replication batch carries the server send time as an 8-byte trailer after the last entry (`UniNetTime.Now`, the same domain the client clock is synced to by `BroadcastTimeSync`). The generated decoder reads it into `UniNetSnapshotClock` for the duration of the apply loop, so `NetworkTransform` samples its snapshot buffers on a **server-time axis** instead of arrival time: two snapshots 100 ms apart interpolate on a stable axis regardless of jitter, and a late reliable baseline cannot poison it (`SnapshotBuffer` already drops time reversals). Default `false` — the wire stays byte-identical to 0.27.x. The trailer is append-only and every existing decoder stops after `count` entries, so an updated server and an old client coexist with no protocol bump ([ADR-0060](decisions/0060-스냅샷-틱-스탬프.md)).
+- **`NetworkParent` hierarchy replication (UNI-F08)** — new opt-in component that replicates a parent **identity** (`netId` + slot) plus the child's local pose as ordinary `[Replicated]` state, so delta batching, baselines, catch-up and interest filtering all apply and no new wire is needed. Server-authoritative `TrySetParent`/`ClearParent` reject self and descendant targets (cycle protection, 64-step depth cap); clients resolve the parent through `NetworkClient.Get(netId, subId)` rather than caching a `Transform`, so the link survives scene transitions, late registration and re-spawning. Promotion policy on parent destruction is documented ([ADR-0061](decisions/0061-네트워크-부모.md)).
+
+### Changed
+
+- **Source generator 0.3.1 → 0.3.2** — the batch receiver reads the optional snapshot-stamp trailer and scopes `UniNetSnapshotClock` around the apply loop. Wire formats unchanged when `StampSnapshotTime` is off.
+
+### 검증
+
+- EditMode 452 / 통과 451 / 실패 0 / 건너뜀 1 (기준선 431 + 신규 21), `error CS` 0, `Unable to resolve reference` 0.
+- 2프로세스 스모크 PASS 8 · FAIL 0. `validate-package.sh --tag v0.28.0` PASS.
+
 ## 0.27.3
 
 Round 5 수렴 수정(패치).

@@ -518,6 +518,33 @@ Knobs: `InterpolationDelay` (default 0.12 s — remote objects render at `Now �
 
 **`SnapshotBuffer<T>`** — the public client-side interpolation buffer (`Add(time, value)` + `TrySample(renderTime)`). `NetworkTransform`'s remote rendering runs on it; use it directly for your own replicated values that need jitter-free rendering — sample at `Now − InterpolationDelay` so network jitter never reaches the screen.
 
+**Snapshot tick stamps (opt-in, v0.28.0)** — turn on `StampSnapshotTime` and remote interpolation runs on a **server-time axis** instead of arrival time. The server appends the send time (`UniNetTime.Now`, the same domain clients are synced to) as an 8-byte trailer to every replication batch; the generated receiver exposes it to user code through `UniNetSnapshotClock` for the duration of that batch's apply loop, and `NetworkTransform` records its samples at that stamp.
+
+```csharp
+UniNetManager.Server.StampSnapshotTime = true;   // or server.StampSnapshotTime = true / UniNetEndpointOptions.StampSnapshotTime
+// Clients need no code. Inside a [Replicated] Notify or a batch-applied handler you can read the stamp:
+double? stamp = UniNetSnapshotClock.IsPresent ? UniNetSnapshotClock.Current : (double?)null;
+```
+
+Contracts: default **off** (wire byte-identical to 0.27.x); the trailer is append-only and every existing decoder stops after the entry count, so an updated server with old clients (and the reverse) works with no protocol bump; a late reliable baseline cannot rewind the axis (`SnapshotBuffer` drops time reversals); before time sync settles the stamp carries the same one-way-delay bias as `UniNetTime` itself (ADR-0060).
+
+**`NetworkParent` (v0.28.0)** — opt-in hierarchy replication (mounting / carrying / attaching). Add the component and drive it from the server; clients need no code.
+
+```csharp
+public sealed partial class Carryable : NetworkBehaviour
+{
+    private NetworkParent _parent;
+    private void Awake() => _parent = GetComponent<NetworkParent>();
+
+    public bool Mount(NetworkBehaviour holder) => _parent.TrySetParent(holder);                       // keeps world pose
+    public bool MountAt(NetworkBehaviour holder, Vector3 p, Quaternion r) => _parent.TrySetParent(holder, p, r);
+    public void Drop() => _parent.ClearParent();
+    // read: HasParent / ParentNetId / CurrentParent (resolved by netId — null while the parent is not registered)
+}
+```
+
+Contracts: server-only mutation; `TrySetParent` returns `false` for `null`, self, or a **descendant** (so no cycle can enter the wire) and leaves state untouched; the link replicates as netId + slot plus the child's local pose as ordinary `[Replicated]` state (delta batching, baselines, catch-up and interest filtering all apply — no new wire message); a destroyed parent **component** detaches children with their world pose preserved, but Unity still destroys the GameObject hierarchy itself — call `ClearParent()` in your destroy path if children must survive (ADR-0061).
+
 **Lag compensation (rewind)** — opt in per behaviour; the server records a 128-sample position history ring buffer.
 
 ```csharp
