@@ -26,6 +26,10 @@ namespace UniNet.Tests
         [Test]
         public void 동적_스윕은_이미_파괴된_컴포넌트를_건너뛰고_나머지를_정리한다()
         {
+            // ARCH-010 — the stop sweep runs only when the call actually stopped a server (r26 I-1 gate),
+            // so attach one before exercising the sweep itself.
+            UniNetEnvironment.SetServer(new NetworkServer());
+
             // Snapshot-array order of the two components is not guaranteed, so the pair is built to fail either way:
             // whichever slot the loop reaches second is already destroyed by the first slot's GameObject destroy.
             var pair = new GameObject("r3-sweep-pair");

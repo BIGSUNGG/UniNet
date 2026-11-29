@@ -394,15 +394,19 @@ namespace UniNet.Unity
                 SweepDynamicSpawns();
         }
 
-        /// <summary>Stops the dedicated server synchronously — for paths that cannot await (e.g. right before application quit). Performs the same cleanup as ServerStopAsync via synchronous Dispose.</summary>
+        /// <summary>Stops the dedicated server synchronously — for paths that cannot await (e.g. right before application quit). Same cleanup and gate as ServerStopAsync via synchronous Dispose — idempotent, and a client-only process keeps its dynamic mirrors.</summary>
         public static void ServerStop()
         {
             var handle = _listenHandle;
             _listenHandle = null;
-            UniNetEnvironment.Server?.BroadcastDisconnectNotice(UniNetDisconnectReason.ServerShutdown);
+            var server = UniNetEnvironment.Server;
+            server?.BroadcastDisconnectNotice(UniNetDisconnectReason.ServerShutdown);
             UniNetEnvironment.SetServer(null);
             handle?.Dispose();
-            SweepDynamicSpawns();   // 서버 쪽 동적 스폰 원본도 마찬가지 — 낡은 netId 재사용 충돌 방지
+            // Same gate as ServerStopAsync (r26 I-1): only a call that actually stopped a server may sweep —
+            // a client-only process must keep its dynamic mirrors (documented stop contract: no-op when not listening).
+            if (server != null || handle != null)
+                SweepDynamicSpawns();
         }
 
         /// <summary>Stops the host (server + client) — ClientStop + ServerStopAsync. Use HostStop on synchronous paths.</summary>
