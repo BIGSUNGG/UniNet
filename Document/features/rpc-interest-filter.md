@@ -25,7 +25,7 @@ await UniNetManager.ServerAsync(7777);
 Debug.Log($"RPC 브로드캐스트 건너뜀 {UniNetManager.Server.BroadcastSkippedCount}");
 ```
 
-엔진 없이 `NetworkServer` 를 직접 쓰는 호스트는 `server.InterestFilter` 로 같은 옵션을 설정한다. `server.ReceiverFilter = 나만의 IReceiverFilterAdapter` 로 판정 자체를 교체할 수도 있다(`null` = 기본 판정).
+엔진 없이 `NetworkServer` 를 직접 쓰는 호스트는 `server.InterestFilter` 로 같은 옵션을 설정한다. `server.ReceiverFilter = 나만의 IReceiverFilterAdapter` 로 판정 자체를 교체할 수도 있다(`null` = 기본 판정). `server.InterestFilter = null` 은 "옵션 없음"으로 읽혀 필터가 꺼진다 — 기본 판정이 사라질 뿐 송신 경로는 레거시 그대로다(판정 지점에서 예외가 나지 않는다, SEC-004).
 
 ## 판정 규칙
 
@@ -62,7 +62,7 @@ Debug.Log($"RPC 브로드캐스트 건너뜀 {UniNetManager.Server.BroadcastSkip
 
 ## 테스트 / 검증
 
-`Sandbox/Assets/Tests/EditMode/InterestFilterTests.cs` 9종 — 기본값 계약, off 일 때 수신자 수 불변·`ReferenceEquals` 로 채널 원본 동일(데코레이터 할당 0), on 일 때 관심 셀 밖 연결 제외, 자기 오브젝트 반경 0 포함, 미스폰 연결 기본 제외 + `IncludeUnspawnedObservers` 포함, 어댑터 예외 시 전송 0 + 카운터(프레임 계속), 프레임 내 캐시로 판정 1회, 시스템 와이어(`methodId < 64`)는 필터가 켜져도 판정 없이 통과, `MaxCellsPerObject` → 반경 표(1~8→0·9→1·25→2·1089→16·상한).
+`Sandbox/Assets/Tests/EditMode/InterestFilterTests.cs` 10종 — 기본값 계약, off 일 때 수신자 수 불변·`ReferenceEquals` 로 채널 원본 동일(데코레이터 할당 0), on 일 때 관심 셀 밖 연결 제외, 자기 오브젝트 반경 0 포함, 미스폰 연결 기본 제외 + `IncludeUnspawnedObservers` 포함, 어댑터 예외 시 전송 0 + 카운터(프레임 계속), 프레임 내 캐시로 판정 1회, 시스템 와이어(`methodId < 64`)는 필터가 켜져도 판정 없이 통과, `MaxCellsPerObject` → 반경 표(1~8→0·9→1·25→2·1089→16·상한), `InterestFilter = null` 대입 후 판정·브로드캐스트·채널 선택이 모두 예외 없이 레거시 경로로 통과(SEC-004).
 
 2026-11-29: 위 9종 통과(Unity 배치 EditMode 전체 424케이스·`Builds/tests-editmode-round2-fix2.xml`; 최초 구현 증거는 `Builds/tests-editmode-round2-f01.xml`). OFF 판정 캐시 할당 0 계약은 `AuditRound2ContractTests` 가 리플렉션으로 따로 고정한다.
 
@@ -70,3 +70,4 @@ Debug.Log($"RPC 브로드캐스트 건너뜀 {UniNetManager.Server.BroadcastSkip
 
 - 2026-11-29 — 최초 구현 (F01, 기본 OFF, 와이어·생성 코드 불변)
 - 2026-11-29 — 라운드 2 리뷰 반영: 옵션 주석·문서 비용 문구를 실제(매 송신 옵션 재읽기)에 맞추고, 반경 유도 문구를 코드(floor·짝수 1 감소·상한 33)로 정정, 자기 오브젝트 특례 분기 제거(동작 불변 — 반경 0 테스트가 고정), 판정 캐시 지연 할당(OFF 할당 0), 테스트 3종 추가(시스템 와이어 통과·반경 표·off 채널 `ReferenceEquals`)
+- 2026-11-29 — 라운드 3 SEC-004: `server.InterestFilter` 에 `null` 을 대입하면 `ReceiverFilter` getter 가 `InterestFilter.Enabled` 를 그대로 읽어 `MissingReferenceException` 을 던졌다(필터 예외 격리 밖 — 다음 송신이 깨지고 연결이 끊겼다). getter 를 `InterestFilter?.Enabled == true` 로 바꿔 null 을 "옵션 없음"으로 읽는다 — 필터 off, 데코레이터 미생성, 레거시 경로. setter 예외(계약 파괴) 대신 읽기 측 방어를 택했다. 회귀 1종 추가.

@@ -213,6 +213,25 @@ namespace UniNet.Tests
             Assert.AreEqual(16, RpcInterestFilter.RadiusCells(4096), "상한 33셀 밖은 더 넓히지 않는다");
         }
 
+        [Test]
+        public void InterestFilter_null_대입은_송신_경로를_깨뜨리지_않는다()
+        {
+            var server = new NetworkServer();
+            server.InterestFilter = null;   // round 3 SEC-004 — the setter still accepts it; the read path must not fault
+
+            Assert.IsNull(server.ReceiverFilter, "null 옵션 = 옵션 없음 — 어댑터 미생성(레거시 경로)");
+            Assert.DoesNotThrow(() => server.AllowsGameSend(1L, 7UL, GameMethodId), "판정 경로 NRE 0");
+            Assert.IsTrue(server.AllowsGameSend(1L, 7UL, GameMethodId), "필터 없음 — 그대로 전송");
+
+            var target = SceneObject(server, "if-null", 0f);
+            var ch = Connect(server);
+            Assert.IsTrue(ReferenceEquals(server.SnapshotConnections()[0].Channel, server.SnapshotConnections()[0].RawChannel),
+                "null 옵션 — 채널 데코레이터 없음(필터 판정 진입 0)");
+
+            Assert.DoesNotThrow(() => Broadcast(server, target.NetId), "브로드캐스트 경로에서도 NRE 0");
+            Assert.AreEqual(1, ch.RpcSends.Count, "레거시 경로 — 그대로 전송");
+        }
+
         private static SpawnablePlayer SceneObject(NetworkServer server, string name, float x)
         {
             var comp = ReplicationTestSupport.RegisterScene<SpawnablePlayer>(server, name);
