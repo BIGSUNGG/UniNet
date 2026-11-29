@@ -51,7 +51,7 @@ namespace UniNet.Core.Hosting
         public static string SanitizeLogText(string? value, int maxLength)
             => LogThrottle.SanitizeLogText(value, maxLength);
 
-        /// <summary>Test hook — rewinds every rejection-log window (ownership, rate limit, malformed) so the 5-second rollover can be exercised without a sleep (internal test-only style, same as the reset hook).</summary>
+        /// <summary>Test hook — rewinds every rejection-log window (ownership, rate limit, version mismatch, malformed, receiver-filter fault) so the 5-second rollover can be exercised without a sleep (internal test-only style, same as the reset hook).</summary>
         internal static void AgeRejectionLogThrottleForTests(double seconds)
             => LogThrottle.AgeForTests(seconds);
 

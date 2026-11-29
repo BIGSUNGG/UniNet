@@ -38,7 +38,11 @@ namespace UniNet.Core.Hosting
         public static bool ShouldLogVersionMismatch(long connId)
             => ShouldLog(_versionMismatchLoggedConns, ref _lastVersionMismatchLogTicks, connId);
 
-        /// <summary>F01 — whether a receiver-filter fault should be logged for this (connection, object) right now — first fault per pair, plus one global log per 5 seconds.</summary>
+        /// <summary>
+        /// F01 — whether a receiver-filter fault should be logged for this (connection, object) right now — first fault per pair,
+        /// plus one global log per 5 seconds. A pair first seen inside an open window is recorded but not logged (and not retried —
+        /// the churn cap takes priority), same as the ownership/rate-limit reports.
+        /// </summary>
         public static bool ReportReceiverFilterFault(long connId, ulong netId)
             => ShouldLog(_receiverFilterFaultLogged, ref _lastReceiverFilterFaultLogTicks, (connId, netId));
 
@@ -69,7 +73,7 @@ namespace UniNet.Core.Hosting
             }
         }
 
-        /// <summary>Test hook — rewinds every rejection-log window (ownership, rate limit, malformed) so the 5-second rollover can be exercised without a sleep.</summary>
+        /// <summary>Test hook — rewinds every rejection-log window (ownership, rate limit, version mismatch, malformed, receiver-filter fault) so the 5-second rollover can be exercised without a sleep.</summary>
         internal static void AgeForTests(double seconds)
         {
             long delta = (long)(System.Diagnostics.Stopwatch.Frequency * seconds);
@@ -77,7 +81,9 @@ namespace UniNet.Core.Hosting
             {
                 if (_lastRejectionLogTicks != 0) _lastRejectionLogTicks -= delta;
                 if (_lastRateLimitLogTicks != 0) _lastRateLimitLogTicks -= delta;
+                if (_lastVersionMismatchLogTicks != 0) _lastVersionMismatchLogTicks -= delta;
                 if (_lastMalformedServerRpcLogTicks != 0) _lastMalformedServerRpcLogTicks -= delta;
+                if (_lastReceiverFilterFaultLogTicks != 0) _lastReceiverFilterFaultLogTicks -= delta;
             }
         }
 
@@ -94,6 +100,8 @@ namespace UniNet.Core.Hosting
                 _rateLimitLoggedConns.Clear();
                 _versionMismatchLoggedConns.Clear();
                 _lastVersionMismatchLogTicks = 0;
+                _receiverFilterFaultLogged.Clear();
+                _lastReceiverFilterFaultLogTicks = 0;
                 _malformedServerRpcLoggedSenders.Clear();
                 _lastRejectionLogTicks = 0;
                 _lastRateLimitLogTicks = 0;
