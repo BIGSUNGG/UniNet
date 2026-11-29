@@ -425,6 +425,15 @@ namespace UniNet.Unity
         /// delay keep working unchanged. Samples from two different axes must never share a buffer (their binary search
         /// assumes one ordering), so switching the source discards what is buffered — a one-off snap at the switch, not a
         /// slow drift through a bogus interval.
+        /// <para>
+        /// F04 — the arrival axis is measured with <see cref="UniNetTime.RemoteApplyTime"/>: when
+        /// <see cref="UniNetTime.CorrectRemoteApplyTime"/> is on, a state that arrives now is still "produced one-way
+        /// ago", so its sample is recorded <c>RTT/2</c> earlier (clamped) instead of at the arrival reading. Off is the
+        /// plain <see cref="UniNetTime.Now"/> call. A stamped sample is never corrected: the server's send time already
+        /// IS the production time, so correcting it would subtract the delay twice. Only this method sees the correction,
+        /// and every caller is behind an <c>IsServer || IsOwner</c> guard, so authority state and the predicting owner
+        /// never enter a corrected timeline (no self-drag, no oscillation).
+        /// </para>
         /// </summary>
         private double SnapshotTime()
         {
@@ -439,7 +448,7 @@ namespace UniNet.Unity
                 _lastSampleAt = 0;   // pacing belongs to the old axis — never compare a stamp with an arrival time
                 _arrivalGapEma = 0;  // a sparse old axis must not pin the new axis at the 0.12 s cap
             }
-            return stamped ? stamp : UniNetTime.Now;
+            return stamped ? stamp : UniNetTime.RemoteApplyTime(UniNetTime.Now);
         }
 
         /// <summary>

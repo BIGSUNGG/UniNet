@@ -528,6 +528,16 @@ double? stamp = UniNetSnapshotClock.IsPresent ? UniNetSnapshotClock.Current : (d
 
 Contracts: default **off** (wire byte-identical to 0.27.x); the trailer is append-only and every existing decoder stops after the entry count, so an updated server with old clients (and the reverse) works with no protocol bump; a late reliable baseline cannot rewind the axis (`SnapshotBuffer` drops time reversals); before time sync settles the stamp carries the same one-way-delay bias as `UniNetTime` itself (ADR-0060).
 
+**Remote apply-time correction (opt-in, v0.29.0, F04)** — with no server stamps, a state that arrives now was produced one-way delay ago. Turn this on to buffer a **remote** sample at `Now − RTT/2` instead of `Now`, moving the render instant `RTT/2` closer to the production time:
+
+```csharp
+UniNetTime.CorrectRemoteApplyTime = true;                        // default false
+UniNetTime.MaxRemoteApplyCorrectionSeconds = 0.25;              // default 0.25 s (= a 500 ms RTT) cap; 0 disables
+// RTT source: UniNetTime.RoundTripMilliseconds, defaults to NetworkClient.RoundTripTimeMs (-1 until the first echo)
+```
+
+Contracts: clamped at **0** (never negative — `-1`/NaN/infinity/unknown RTT and a non-positive cap all yield no correction) and at `MaxRemoteApplyCorrectionSeconds` (one stale RTT sample can shift an apply time by the cap only). Correction applies to the **arrival axis only**: a server-stamped sample is never corrected (the stamp already is the production time — subtracting again would double-count), so the two options compose safely. Authority instances and the predicting owner are untouched structurally (their replication handlers return before the buffered path is reached), so enabling it cannot make a locally controlled object oscillate or self-drag. Off means bit-identical timing, bytes and public API; the half-RTT split assumes symmetric paths, and the correction is a constant shift, not jitter removal (that is what snapshot stamps are for). See `Document/features/remote-apply-time-correction.md`.
+
 **`NetworkParent` (v0.28.0)** — opt-in hierarchy replication (mounting / carrying / attaching). Add the component and drive it from the server; clients need no code.
 
 ```csharp
