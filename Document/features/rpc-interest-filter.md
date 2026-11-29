@@ -22,7 +22,7 @@ UniNetManager.InterestFilter.IncludeUnspawnedObservers = false;
 await UniNetManager.ServerAsync(7777);
 
 // 진단 — 필터가 건너뛴 브로드캐스트 수(연결 1건당 1)
-Debug.Log($"RPC 브로드캐스트 건너뜀 {UniNetManager.Server.BroadcastSkippedCount}");
+Debug.Log($"RPC 브로드캐스트 건너뜀 {UniNetEnvironment.Server.BroadcastSkippedCount}");
 ```
 
 엔진 없이 `NetworkServer` 를 직접 쓰는 호스트는 `server.InterestFilter` 로 같은 옵션을 설정한다. `server.ReceiverFilter = 나만의 IReceiverFilterAdapter` 로 판정 자체를 교체할 수도 있다(`null` = 기본 판정). `server.InterestFilter = null` 은 "옵션 없음"으로 읽혀 **기본 판정이** 꺼진다(커스텀 `ReceiverFilter` 는 그대로 동작한다) — 기본 판정이 사라질 뿐 송신 경로는 레거시 그대로다(판정 지점에서 예외가 나지 않는다, SEC-004).

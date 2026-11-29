@@ -436,6 +436,8 @@ namespace UniNet.Unity
                 _bufX.Clear(); _bufY.Clear(); _bufZ.Clear(); _bufRot.Clear();
                 _hasSeen = false;   // the next sample of each axis starts a fresh series (no teleport judgment across the switch)
                 _hasSeenRot = false;
+                _lastSampleAt = 0;   // pacing belongs to the old axis — never compare a stamp with an arrival time
+                _arrivalGapEma = 0;  // a sparse old axis must not pin the new axis at the 0.12 s cap
             }
             return stamped ? stamp : UniNetTime.Now;
         }

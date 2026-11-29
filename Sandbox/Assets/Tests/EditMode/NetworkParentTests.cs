@@ -116,6 +116,27 @@ namespace UniNet.Tests
         }
 
         [Test]
+        public void 조상_탐색_상한보다_깊은_자손은_순환으로_거부한다()
+        {
+            var server = new NetworkServer();
+            var root = RegisteredServer(server, "f08-deep-root");
+            NetworkParent deepest = null;
+            var parentTransform = root.transform;
+            for (int i = 0; i < NetworkParent.MaxParentDepth + 2; i++)
+            {
+                var go = new GameObject($"f08-deep-{i}");
+                go.transform.SetParent(parentTransform);
+                deepest = go.AddComponent<NetworkParent>();
+                parentTransform = go.transform;
+            }
+
+            Assert.IsFalse(root.TrySetParent(deepest), "상한보다 깊은 후보는 순환으로 간주해 거부한다 (부분 적용 없음)");
+            Assert.IsFalse(root.HasParent);
+            Assert.IsNull(root.transform.parent);
+            Assert.AreEqual(0UL, (ulong)GetField(root, "_parentNetId"), "거부된 시도는 복제 상태를 남기지 않는다");
+        }
+
+        [Test]
         public void 클라이언트에서는_부모_설정이_거부된다()
         {
             var client = new NetworkClient();
@@ -249,8 +270,17 @@ namespace UniNet.Tests
 
             SetField(child, "_parentNetId", parentId);
             SetField(child, "_parentSubId", parent.SubId);
+            SetField(child, "_lpx", 1.5f);
+            SetField(child, "_lpy", 2f);
+            SetField(child, "_lpz", -3f);
+            var localRotation = Quaternion.Euler(0f, 30f, 0f);
+            SetField(child, "_lrx", localRotation.x);
+            SetField(child, "_lry", localRotation.y);
+            SetField(child, "_lrz", localRotation.z);
+            SetField(child, "_lrw", localRotation.w);
             InvokeUpdate(child);
             Assert.AreEqual(parent.transform, child.transform.parent);
+            Assert.AreEqual(new Vector3(1.5f, 2f, -3f), child.transform.localPosition);
 
             // 씬 언로드는 부모 GameObject 와 그 자식들을 함께 파괴한다 → 같은 scene stamp 로 새 인스턴스가 다시 등록된다.
             Object.DestroyImmediate(parent.gameObject);
@@ -264,11 +294,55 @@ namespace UniNet.Tests
             StampSceneNetId(reloadedChild, childId);
             RegisteredClient(client2, reloadedChild);
             SetField(reloadedChild, "_parentNetId", parentId);   // 복제된 링크는 그대로 살아 돌아온다
+            SetField(reloadedChild, "_parentSubId", parent.SubId);
+            SetField(reloadedChild, "_lpx", 1.5f);
+            SetField(reloadedChild, "_lpy", 2f);
+            SetField(reloadedChild, "_lpz", -3f);
+            SetField(reloadedChild, "_lrx", localRotation.x);
+            SetField(reloadedChild, "_lry", localRotation.y);
+            SetField(reloadedChild, "_lrz", localRotation.z);
+            SetField(reloadedChild, "_lrw", localRotation.w);
 
             InvokeUpdate(reloadedChild);
 
             Assert.AreEqual(reloadedParent.transform, reloadedChild.transform.parent, "같은 netId 의 새 인스턴스에 다시 붙는다 (참조가 아니라 신원으로 해석)");
+            Assert.AreEqual(new Vector3(1.5f, 2f, -3f), reloadedChild.transform.localPosition, "복제된 로컬 자세도 새 인스턴스에 적용된다");
+            Assert.That(Quaternion.Angle(localRotation, reloadedChild.transform.localRotation), Is.LessThan(0.01f));
             Assert.AreSame(reloadedParent, reloadedChild.CurrentParent);
+        }
+
+        [Test]
+        public void 부모가_움직여도_자식의_로컬_자세는_안정적이다()
+        {
+            var server = new NetworkServer();
+            var parent = RegisteredServer(server, "f08-move-parent");
+            var child = RegisteredServer(server, "f08-move-child");
+            var localPosition = new Vector3(1f, 2f, 3f);
+            var localRotation = Quaternion.Euler(0f, 45f, 0f);
+
+            Assert.IsTrue(child.TrySetParent(parent, localPosition, localRotation));
+            parent.transform.position = new Vector3(20f, 5f, -7f);
+            InvokeUpdate(child);
+
+            Assert.AreEqual(localPosition, child.transform.localPosition, "부모가 움직여도 자식의 로컬 좌표는 그대로다");
+            Assert.That(Quaternion.Angle(localRotation, child.transform.localRotation), Is.LessThan(0.01f));
+            Assert.AreEqual(localPosition.x, (float)GetField(child, "_lpx"), 1e-4f, "복제 필드도 부모 이동에 흔들리지 않는다");
+        }
+
+        [Test]
+        public void NetworkParent가_없으면_계층에_관여하지_않는다()
+        {
+            var server = new NetworkServer();
+            var watched = RegisteredServer(server, "f08-optin-watched");
+            var plainParent = new GameObject("f08-optin-plain-parent");
+            plainParent.transform.SetParent(watched.transform);
+            var plain = new GameObject("f08-optin-plain");
+            plain.transform.SetParent(plainParent.transform, true);
+
+            InvokeUpdate(watched);   // another NetworkParent's frame must not touch a hierarchy it does not own
+
+            Assert.IsNull(plain.GetComponent<NetworkParent>());
+            Assert.AreEqual(plainParent.transform, plain.transform.parent, "NetworkParent가 없는 오브젝트의 계층은 그대로다");
         }
     }
 }

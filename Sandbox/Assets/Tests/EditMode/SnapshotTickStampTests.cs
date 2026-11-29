@@ -318,6 +318,21 @@ namespace UniNet.Tests
         }
 
         [Test]
+        public void 축이_바뀌면_이전_축의_도착_간격_EMA도_버린다()
+        {
+            var nt = NewRemote();
+
+            // Sparse arrival-axis samples push the adaptive gap EMA to the 0.12 s cap.
+            for (int i = 0; i < 20; i++) Sample(nt, i, 0f, 0f, double.NaN, 0.12);
+            Assert.Greater(nt.EffectiveInterpolationDelay, 0.10f, "전제: 도착 축 간격이 지연 상한까지 올라갔다");
+
+            Sample(nt, 20f, 0f, 0f, 1.0, 0.02);   // the server turns stamping on mid-session
+
+            Assert.Less(nt.EffectiveInterpolationDelay, 0.05f,
+                "새 축의 첫 샘플은 이전 축의 도착 간격을 물려받지 않는다 (0.03 s 바닥에서 다시 측정)");
+        }
+
+        [Test]
         public void 원격_회전_보간도_스탬프_축을_쓴다()
         {
             var nt = NewRemote();

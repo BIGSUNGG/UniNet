@@ -79,7 +79,7 @@ seconds,bytesSent,bytesReceived,messagesSent,messagesReceived,serializeMs
 
 - `UniNetTrafficCounters`(ADR-0029)는 그대로 유일한 총량 출처다. 프로파일러는 **수신**을 그 델타로 얻고, **송신**은 채널 훅에서 직접 센다(같은 send 호출을 두 번 세지 않도록 서버 송신은 델타를 쓰지 않는다).
 - 채널 분해·오브젝트 순위·RPC 순위·직렬화 시간은 기존에 없던 계측이므로 새로 둔다 — 기존 집계를 복제하지 않는다.
-- `UniNetManager` 통계 접근(`UniNetManager.Server.TrafficStats` 등)은 그대로 동작한다.
+- `UniNetManager` 통계 접근(`UniNetEnvironment.Server.TrafficStats` 등)은 그대로 동작한다.
 
 ## 비용
 

@@ -122,7 +122,7 @@ namespace UniNet.Unity
             var t = candidate;
             for (int depth = 0; t != null && depth < MaxParentDepth; depth++, t = t.parent)
                 if (t == transform) return true;
-            return false;
+            return t != null;   // still not at this object after the cap: reject as a likely cycle instead of a half-applied link
         }
 
         private void SampleLocalPose()

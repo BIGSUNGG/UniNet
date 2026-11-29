@@ -399,7 +399,7 @@ UniNetManager.InterestFilter.CellSize = 64f;      // XZ grid cell used for "inte
 UniNetManager.InterestFilter.MaxCellsPerObject = 9;   // 9 => 3x3 cells => radius 1 (1 => own cell, 25 => 5x5)
 UniNetManager.InterestFilter.IncludeUnspawnedObservers = false;
 await UniNetManager.ServerAsync(7777);
-Debug.Log(UniNetManager.Server.BroadcastSkippedCount);   // diagnostic counter
+Debug.Log(UniNetEnvironment.Server.BroadcastSkippedCount);   // diagnostic counter
 
 // F09 — per-frame/channel/object/RPC/connection send breakdown + overlay + CSV.
 UniNetManager.NetworkProfiler.Enabled = true;     // default false — nothing is collected while off
@@ -521,7 +521,7 @@ Knobs: `InterpolationDelay` (default 0.12 s — remote objects render at `Now �
 **Snapshot tick stamps (opt-in, v0.28.0)** — turn on `StampSnapshotTime` and remote interpolation runs on a **server-time axis** instead of arrival time. The server appends the send time (`UniNetTime.Now`, the same domain clients are synced to) as an 8-byte trailer to every replication batch; the generated receiver exposes it to user code through `UniNetSnapshotClock` for the duration of that batch's apply loop, and `NetworkTransform` records its samples at that stamp.
 
 ```csharp
-UniNetManager.Server.StampSnapshotTime = true;   // or server.StampSnapshotTime = true / UniNetEndpointOptions.StampSnapshotTime
+UniNetEnvironment.Server.StampSnapshotTime = true;   // or server.StampSnapshotTime = true / UniNetEndpointOptions.StampSnapshotTime
 // Clients need no code. Inside a [Replicated] Notify or a batch-applied handler you can read the stamp:
 double? stamp = UniNetSnapshotClock.IsPresent ? UniNetSnapshotClock.Current : (double?)null;
 ```
