@@ -110,6 +110,8 @@ namespace UniNet.Unity
         private bool _hasSeen;                 // any remote sample buffered yet
         private bool _rotPending;              // TRS-001 — a rotation delta arrived; the quaternion is consumed once per delta in Update (per-component notifies land µs apart)
         private bool _hasSeenRot;              // any remote rotation buffered yet
+        private double _rotPendingTime;        // F05 — the time axis value sampled when the pending quaternion ARRIVED (the axis at Update time would be wrong)
+        private bool _stampedAxis;             // F05 — whether the buffers currently use the server batch stamp (vs the local arrival clock)
         private Quaternion _seenRot;           // last buffered remote rotation — angular discontinuity detection
         private float _rotDispEma;             // per-delta angular displacement EMA (degrees) — the snap tolerance follows the object's turn rate
         private float _seenX, _seenY, _seenZ;  // last buffered remote sample — per-axis teleport discontinuity detection
@@ -299,6 +301,8 @@ namespace UniNet.Unity
         /// <summary>Remote — render a past moment from the interpolation buffer at the adaptive delay. Keep the current position while the buffer is empty.</summary>
         private void InterpolateRemote()
         {
+            // F05 — valid on both axes: with server stamps buffered, this client's Now is aligned to the server's by
+            // BroadcastTimeSync, so "newest stamp − delay" is exactly what the subtraction asks for.
             double renderTime = UniNetTime.Now - EffectiveInterpolationDelay;
             if (_bufX.TrySample(renderTime, out var x) && _bufY.TrySample(renderTime, out var y) && _bufZ.TrySample(renderTime, out var z))
                 transform.position = new Vector3(x, y, z);
@@ -310,24 +314,27 @@ namespace UniNet.Unity
         private void OnNetXChanged(float prev)
         {
             if (IsServer || IsOwner) return;   // authority keeps its own; the owner reconciles on ack (ADR-0038)
-            TrackArrival(UniNetTime.Now);
-            AddRemoteSample(ref _seenX, ref _dispEmaX, _px, _bufX);
+            double t = SnapshotTime();
+            TrackArrival(t);
+            AddRemoteSample(ref _seenX, ref _dispEmaX, _px, _bufX, t);
         }
 
         /// <summary>Networked Y received — same handling as the X axis.</summary>
         private void OnNetYChanged(float prev)
         {
             if (IsServer || IsOwner) return;
-            TrackArrival(UniNetTime.Now);
-            AddRemoteSample(ref _seenY, ref _dispEmaY, _py, _bufY);
+            double t = SnapshotTime();
+            TrackArrival(t);
+            AddRemoteSample(ref _seenY, ref _dispEmaY, _py, _bufY, t);
         }
 
         /// <summary>Networked Z received — same handling as the X axis.</summary>
         private void OnNetZChanged(float prev)
         {
             if (IsServer || IsOwner) return;
-            TrackArrival(UniNetTime.Now);
-            AddRemoteSample(ref _seenZ, ref _dispEmaZ, _pz, _bufZ);
+            double t = SnapshotTime();
+            TrackArrival(t);
+            AddRemoteSample(ref _seenZ, ref _dispEmaZ, _pz, _bufZ, t);
         }
 
         // ---- persistent rotation/scale sync (TRS-001, opt-in) ----
@@ -346,7 +353,9 @@ namespace UniNet.Unity
                 _rotPending = true;
                 return;
             }
-            TrackArrival(UniNetTime.Now);   // rotation-only deltas must pace the shared adaptive delay too (same-delta duplicates suppressed)
+            double t = SnapshotTime();
+            TrackArrival(t);   // rotation-only deltas must pace the shared adaptive delay too (same-delta duplicates suppressed)
+            _rotPendingTime = t;   // F05 — captured now; Update() consumes the quaternion after the batch scope has closed
             _rotPending = true;
         }
 
@@ -379,7 +388,7 @@ namespace UniNet.Unity
                 _bufRot.Clear();   // the discontinuity itself must not render as a slide; bounded by 180°, so it may still inform the EMA below
             if (_hasSeenRot)
                 _rotDispEma += (angle - _rotDispEma) * DisplacementEmaAlpha;
-            _bufRot.Add(UniNetTime.Now, q);
+            _bufRot.Add(_rotPendingTime, q);
             _seenRot = q;
             _hasSeenRot = true;
         }
@@ -408,6 +417,30 @@ namespace UniNet.Unity
         }
 
         /// <summary>
+        /// F05 — the time to buffer a remote sample under. When the server stamps its batches
+        /// (<see cref="UniNetSnapshotClock.IsPresent"/>) that is the server's SEND time, identical for every field of the
+        /// batch and free of per-packet arrival jitter; otherwise it is the local arrival clock, i.e. the exact pre-F05
+        /// path. Both axes are the same domain in normal operation — <c>BroadcastTimeSync</c> aligns a client's
+        /// <see cref="UniNetTime.Now"/> to the server's, so <see cref="InterpolateRemote"/>'s subtraction and the adaptive
+        /// delay keep working unchanged. Samples from two different axes must never share a buffer (their binary search
+        /// assumes one ordering), so switching the source discards what is buffered — a one-off snap at the switch, not a
+        /// slow drift through a bogus interval.
+        /// </summary>
+        private double SnapshotTime()
+        {
+            double stamp = UniNetSnapshotClock.Current;
+            bool stamped = !double.IsNaN(stamp);
+            if (stamped != _stampedAxis)
+            {
+                _stampedAxis = stamped;
+                _bufX.Clear(); _bufY.Clear(); _bufZ.Clear(); _bufRot.Clear();
+                _hasSeen = false;   // the next sample of each axis starts a fresh series (no teleport judgment across the switch)
+                _hasSeenRot = false;
+            }
+            return stamped ? stamp : UniNetTime.Now;
+        }
+
+        /// <summary>
         /// Buffers one remote axis sample. A jump beyond max(SnapThreshold, 3× the axis's displacement EMA) is a
         /// teleport: the axis buffer is cleared so the renderer never lerps through the gap (the fresh single sample
         /// holds immediately — a discontinuity renders as a snap, not a slide). The motion-scaled term keeps fast
@@ -416,7 +449,7 @@ namespace UniNet.Unity
         /// the delta's other axes are applied, so the full vector is unavailable here) — unlike the owner re-anchor,
         /// which judges the 3D distance; sub-threshold diagonal jumps may still render as a short slide.
         /// </summary>
-        private void AddRemoteSample(ref float seen, ref float dispEma, float value, SnapshotBuffer<float> buffer)
+        private void AddRemoteSample(ref float seen, ref float dispEma, float value, SnapshotBuffer<float> buffer, double time)
         {
             float delta = _hasSeen ? Mathf.Abs(value - seen) : 0f;
             bool teleport = _hasSeen && delta > Mathf.Max(SnapThreshold, dispEma * DisplacementEmaMultiplier);
@@ -428,7 +461,7 @@ namespace UniNet.Unity
             {
                 dispEma += (delta - dispEma) * DisplacementEmaAlpha;
             }
-            buffer.Add(UniNetTime.Now, value);
+            buffer.Add(time, value);
             seen = value;
             _hasSeen = true;
         }

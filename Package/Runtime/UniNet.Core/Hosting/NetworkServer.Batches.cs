@@ -45,6 +45,12 @@ namespace UniNet.Core.Hosting
                     w.WriteInt32(e.Payload.Length);
                     w.WriteBytes(e.Payload);
                 }
+                // F05 — one trailing batch stamp, appended AFTER the entry table so a decoder that stops after
+                // `count` entries (every pre-F05 client) reads the exact same prefix and simply ignores it, while this
+                // decoder tolerates its absence (option off / pre-F05 server). One stamp per batch = one shared,
+                // jitter-free time axis for every field in it (per-entry stamps would cost 8 bytes per entry for the
+                // same information).
+                if (StampSnapshotTime) w.WriteDouble(UniNetTime.Now);
                 blob = w.ToArray();
             }
             finally { w.Dispose(); }

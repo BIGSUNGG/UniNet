@@ -36,6 +36,19 @@ namespace UniNet.Core.Hosting
         /// <summary>Global replication byte budget per tick — 0 = unlimited (default). Exceeding deltas are deferred to a queue and sent on the next tick.</summary>
         public int ReplicationBudgetPerTickBytes { get; set; }
 
+        /// <summary>
+        /// F05 — opt-in snapshot time stamping. When true every replication batch (wire 13, unreliable delta batches AND
+        /// reliable baseline batches) carries one trailing 8-byte server time stamp (<see cref="UniNetTime.Now"/>), and a
+        /// receiver's RepNotify callbacks for that batch see it through <see cref="UniNetSnapshotClock"/> — so
+        /// <c>NetworkTransform</c> interpolates on the SERVER's send-time axis instead of its own arrival-time axis
+        /// (no per-packet jitter, and <c>BroadcastTimeSync</c> keeps the two clocks aligned). Default false = the exact
+        /// pre-F05 wire and behavior: no trailer is written, every receiver falls back to arrival time. Set from
+        /// <see cref="UniNetEndpointOptions.StampSnapshotTime"/>.
+        /// Cost: 8 bytes per batch (~0.3 kB/s at 30 Hz per connection) — NOT per entry. The trailer is append-only, so a
+        /// pre-F05 peer reads the same prefix and ignores it, and this side accepts batches with or without it.
+        /// </summary>
+        public bool StampSnapshotTime { get; set; }
+
         /// <summary>Protocol version this server expects from clients (ADR-0028 handshake). Set from UniNetEndpointOptions.ProtocolVersion;
         /// defaults to UniNetInfo.Version — the WIRE FORMAT version, not the package version — so same-wire-generation ends always match. A client declaring a different version is rejected
         /// with a VersionMismatch kick. Empty string disables the check.</summary>
@@ -74,6 +87,7 @@ namespace UniNet.Core.Hosting
             ConnectionApprover = options.ConnectionApprover;   // CON-002 — game approval gate (null = CON-001 behavior)
             ServerRpcRateLimitPerSecond = options.ServerRpcRateLimitPerSecond;   // ADR-0032 / S1 — option default and runtime default agree (256)
             MaxServerRpcPayloadBytes = options.MaxServerRpcPayloadBytes;   // S1 — pre-parse game ServerRpc payload bound
+            StampSnapshotTime = options.StampSnapshotTime;   // F05 — opt-in per-batch server time stamp (default off = pre-F05 wire)
         }
 
 

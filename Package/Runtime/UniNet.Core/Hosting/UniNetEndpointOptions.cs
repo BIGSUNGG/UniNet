@@ -101,6 +101,14 @@ namespace UniNet.Core.Hosting
         /// </summary>
         public int MaxServerRpcPayloadBytes { get; set; } = DefaultMaxServerRpcPayloadBytes;
 
+        /// <summary>
+        /// F05 — opt-in snapshot time stamping on the server: every replication batch carries one trailing 8-byte server
+        /// time stamp, and receivers interpolate on that server axis (<see cref="NetworkServer.StampSnapshotTime"/>).
+        /// Default false — the wire and every behavior are unchanged. The trailer is append-only, so old peers coexist
+        /// in both directions (a pre-F05 server sends no trailer and its clients keep the arrival-time path).
+        /// </summary>
+        public bool StampSnapshotTime { get; set; }
+
         /// <summary>CRC32c integrity check — must match on both sides.</summary>
         public bool EnableCrc32c { get; set; }
 

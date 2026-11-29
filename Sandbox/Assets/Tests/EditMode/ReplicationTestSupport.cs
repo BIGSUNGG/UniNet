@@ -26,6 +26,7 @@ namespace UniNet.Tests
         internal readonly List<string> Order = new();   // cross-message send order — OWN-001 baseline assertions (owner before state/spawn)
         internal readonly List<(ulong netId, byte subId, int methodId, byte[] payload)> Replicates = new();
         internal readonly List<(RpcDeliveryMode mode, List<(ulong netId, byte subId, int methodId, byte[] payload)> entries)> Batches = new();
+        internal readonly List<byte[]> BatchBlobs = new();   // F05 — raw wire-13 frames (trailer assertions need the bytes, not the parsed entries)
         internal readonly List<ulong> Spawns = new();
         internal readonly List<ulong> Destroys = new();
         internal readonly List<(ulong netId, long owner)> Owners = new();
@@ -39,6 +40,7 @@ namespace UniNet.Tests
             Order.Clear();
             Replicates.Clear();
             Batches.Clear();
+            BatchBlobs.Clear();
             Spawns.Clear();
             Destroys.Clear();
             Owners.Clear();
@@ -84,6 +86,7 @@ namespace UniNet.Tests
                 }
             }
             Batches.Add((mode, entries));
+            BatchBlobs.Add(blob);   // F05 — the raw frame (the parser above stops after `count` entries and ignores any trailer)
         }
 
         public void SendSpawn(ulong netId, float px, float py, float pz, float qx, float qy, float qz, float qw,

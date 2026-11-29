@@ -420,6 +420,9 @@ namespace UniNet.CodeGenerator
             // Single source of truth for the wire-13 entry floor: [netId 8][subId 1][methodId 4][len 4] = 17 B. Keep in sync
             // with the writer that builds batches (NetworkServer.FlushBatch) — if the entry layout ever grows, both move.
             sb.AppendLine("        private const int __UniNetBatchEntryMinBytes = 17;   // R1-F13 — minimum wire-13 entry size; sync with FlushBatch's entry layout");
+            // F05 — optional trailing batch stamp: [server time : double] AFTER the entry table. Absent on a pre-F05 or
+            // option-off server, so the decoder reads it only when bytes remain (append-only compatibility both ways).
+            sb.AppendLine("        private const int __UniNetBatchStampBytes = 8;   // F05 — optional trailing server batch stamp (double, little-endian)");
             sb.AppendLine("        public UniNetClientHub(global::System.Func<global::DRPC.Shared.Network.HubBase, global::Communication.Shared.Sessions.ISession> sessionFactory) : base(sessionFactory)");
             sb.AppendLine("        {");
             sb.AppendLine("            MethodCallActions.Add(global::UniNet.Core.Hosting.UniNetWireIds.Welcome, __Welcome_Requested);");
@@ -743,6 +746,9 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("                    else len = 0;   // zero/negative length = an explicitly empty payload (the previous Array.Empty<byte>() contract)");
             sb.AppendLine("                    entries[i] = new __UniNetBatchEntry(netId, subId, methodId, offset, len);");
             sb.AppendLine("                }");
+            sb.AppendLine("                // F05 — the optional batch stamp lives AFTER the entry table, so the loop above never needs to know about it.");
+            sb.AppendLine("                double snapshotStamp = global::UniNet.Core.Hosting.UniNetSnapshotClock.NoStamp;");
+            sb.AppendLine("                if (r.Remaining >= __UniNetBatchStampBytes) snapshotStamp = r.ReadDouble();   // absent = option off or pre-F05 server: arrival-time fallback");
             sb.AppendLine("                // OWNERSHIP — the slices point INTO `data`, so the frame must outlive the main-queue hop: DRPC hands each");
             sb.AppendLine("                // dispatch its own ProcedureCallRequestMessage.ParameterData, deserialized into a FRESH byte[] per message");
             sb.AppendLine("                // (never a pooled or reused buffer), and nothing rewrites it after dispatch. Holding the reference here is");
@@ -751,6 +757,11 @@ namespace UniNet.CodeGenerator
             sb.AppendLine($"                {Env}.QueueOnMain(() =>");
             sb.AppendLine("                {");
             sb.AppendLine($"                    var client = {Env}.Client;");
+            sb.AppendLine("                    // F05 — publish the batch stamp for the WHOLE apply loop (nested applies restore the outer value), so every");
+            sb.AppendLine("                    // RepNotify raised below samples the server's send time through UniNetSnapshotClock instead of arrival time.");
+            sb.AppendLine("                    double previousStamp = global::UniNet.Core.Hosting.UniNetSnapshotClock.Push(snapshotStamp);");
+            sb.AppendLine("                    try");
+            sb.AppendLine("                    {");
             sb.AppendLine("                    for (int i = 0; i < entries.Length; i++)");
             sb.AppendLine("                    {");
             sb.AppendLine("                        var entry = entries[i];");
@@ -768,6 +779,8 @@ namespace UniNet.CodeGenerator
             sb.AppendLine("                        }");
             sb.AppendLine("                        catch (global::System.Exception e) { UnityEngine.Debug.LogException(e); }   // version mismatch — protects the main-thread pump and the rest of the batch");
             sb.AppendLine("                    }");
+            sb.AppendLine("                    }");
+            sb.AppendLine("                    finally { global::UniNet.Core.Hosting.UniNetSnapshotClock.Pop(previousStamp); }");
             sb.AppendLine("                });");
             sb.AppendLine("                return EmptyResponse();");
             sb.AppendLine("            }");
