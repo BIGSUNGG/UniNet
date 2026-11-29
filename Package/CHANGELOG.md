@@ -1,3 +1,11 @@
+## 0.27.1
+
+Round 3 수렴 수정(패치).
+
+- **수정**: `UNI-ARCH-008`(동적 스윕이 같은 오브젝트의 두 번째 컴포넌트에서 `MissingReferenceException` 으로 중단되어 뒤쪽 동적 오브젝트가 남던 문제), `UNI-SEC-004`(관심 필터 입력 검증).
+- **의존성 갱신**: DRPC 3.8.1 · Communication 2.9.2 · MessageProtocol 3.3.1 동봉, `System.Diagnostics.DiagnosticSource` 8.0.1 · `System.Runtime.CompilerServices.Unsafe` 6.0.0 유지.
+- **검증**: EditMode 428 / 통과 427 / 실패 0 / 건너뜀 1, 어셈블리 로드 오류 0, 2프로세스 스모크 PASS 8 · FAIL 0.
+
 ## 0.27.0
 
 **Round 2 — RPC interest filter and network profiler, both opt-in and off by default, plus the DRPC 3.8.0 / Communication 2.9.0 / MessageProtocol 3.3.0 dependency refresh.**
