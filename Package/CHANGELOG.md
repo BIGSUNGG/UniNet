@@ -11,9 +11,16 @@
 
 - **Source generator 0.3.1 → 0.3.2** — the batch receiver reads the optional snapshot-stamp trailer and scopes `UniNetSnapshotClock` around the apply loop. Wire formats unchanged when `StampSnapshotTime` is off.
 
+### Fixed
+
+- **Consumer documents named a non-existent API** — README and `skills/uninet/SKILL.md` now use `UniNetEnvironment.Server.StampSnapshotTime` / `.BroadcastSkippedCount` / `.TrafficStats` instead of the removed `UniNetManager.Server`; a test executes the documented snippet and reflection-checks every `UniNetManager.*` mention in both files.
+- **`NetworkTransform` axis switch now resets arrival pacing** — turning snapshot stamps on (or off) mid-session no longer lets one gap from the old axis pin the adaptive interpolation delay at its 0.12 s cap for ~2 s.
+- **`NetworkParent` rejects targets deeper than the 64-step ancestor cap** — a cycle beyond the cap is no longer accepted with a half-applied link that disagrees on the wire.
+- **Doc accuracy and coverage** — corrected the snapshot-stamp bandwidth figure (≈1.7 MB/hour, not 1.7 KB/hour), the parent promotion table (disabled parents keep the link), and `IsAttached` → `HasParent`; added the `NetworkParent` + `NetworkTransform` same-object limitation, local-pose stability and opt-in tests, and a 64-step depth test.
+
 ### 검증
 
-- EditMode 452 / 통과 451 / 실패 0 / 건너뜀 1 (기준선 431 + 신규 21), `error CS` 0, `Unable to resolve reference` 0.
+- EditMode 459 / 통과 458 / 실패 0 / 건너뜀 1 (기준선 431 + 신규 28), `error CS` 0, `Unable to resolve reference` 0.
 - 2프로세스 스모크 PASS 8 · FAIL 0. `validate-package.sh --tag v0.28.0` PASS.
 
 ## 0.27.3
