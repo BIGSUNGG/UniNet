@@ -10,6 +10,17 @@
 ```
 
 - Unity `6000.0+` 필요. 의존성 전부 패키지 동봉 — 추가 설정 없음.
+- **동봉 의존성 (lib DLL 14 + 소스젠 3)** — 소비자는 버전을 고르지 않는다(패키지 태그가 고정):
+
+| 그룹 | 버전 | 어셈블리 |
+| --- | --- | --- |
+| MessageProtocol | 3.3.0 | `MessageProtocol` · `MessageProtocol.Core` |
+| Communication | 2.9.0 | `Communication.Shared` · `Communication.Network.RUDP.Shared` · `.Client` · `.Server` |
+| DRPC | 3.8.0 | `DRPC.Attribute` · `DRPC.Shared` · `DRPC.Client` · `DRPC.Server` |
+| 관측성 전이 의존 | DiagnosticSource 8.0.1 · Unsafe 6.0.0 | `System.Diagnostics.DiagnosticSource` · `System.Runtime.CompilerServices.Unsafe` — DRPC 3.8.0 의 `Activity`/`Meter` 직접 참조 때문에 필수(Unity 6000.0 미제공) |
+| 서드파티 | LiteNetLib 2.1.4 · BouncyCastle.Cryptography 2.7.0 | `LiteNetLib` · `BouncyCastle.Cryptography` |
+| 소스젠 (`Analyzers/`) | DRPC.CodeGenerator 3.8.0 · MessageProtocol.CodeGenerator 3.3.0 · UniNet.CodeGenerator 0.3.1 | RoslynAnalyzer 라벨 |
+
 - 저장소는 **공개** — 소비자 인증 불필요. (사설 전환 시: Unity가 git clone에 로컬 git 자격증명을 사용한다 — 에디터 실행 계정에서 `git clone <url>`이 성공하면 UPM 설치도 성공)
 
 ## 매치 배치 모델 — 프로세스당 매치 1개 (2026-11-02 확정)
@@ -23,7 +34,7 @@ UniNet의 서버 런타임은 프로세스 전역(`UniNetEnvironment` 정적)이
 
 ## CI/CD (GitHub Actions — `.github/workflows/upm.yml`)
 
-- **CI (push/PR→main)** — `Package/tools/validate-package.sh` 정적 검증(package.json·DLL 15종+메타·RoslynAnalyzer 라벨·UPM 구조·NuGetForUnity/주소 플레이스홀더 부재), 설치 스크립트 허미틱 회귀, 생성기 소스 빌드와 source-built/동봉 analyzer 양 경로 headless 회귀. Unity 라이선스 불필요 (Unity 테스트·신규 설치는 로컬 배치 게이트 유지)
+- **CI (push/PR→main)** — `Package/tools/validate-package.sh` 정적 검증(package.json·DLL 17종+메타·RoslynAnalyzer 라벨·UPM 구조·NuGetForUnity/주소 플레이스홀더 부재), 설치 스크립트 허미틱 회귀, 생성기 소스 빌드와 source-built/동봉 analyzer 양 경로 headless 회귀. Unity 라이선스 불필요 (Unity 테스트·신규 설치는 로컬 배치 게이트 유지)
 - **CD (v* 태그 푸시)** — 태그↔package.json 버전↔`Package/CHANGELOG.md` 섹션 정합 검사 통과 시 GitHub Release 자동 생성 (해당 버전 섹션이 릴리스 노트). 태그 자체가 UPM 배포다
 
 ## 배포 절차 (태그→푸시뿐)

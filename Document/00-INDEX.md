@@ -111,6 +111,8 @@
 
 ## 최근 변경 (자세한 것은 [[changelog]])
 
+- 2026-11-29 — **벤더 형제 DLL 라운드 2 범프(DRPC 3.8.0 · Communication 2.9.0 · MessageProtocol 3.3.0)** — 게시본 nupkg 로 12개 교체 + **관측성 전이 의존 2종 신규 동봉**(`System.Diagnostics.DiagnosticSource` 8.0.1·`System.Runtime.CompilerServices.Unsafe` 6.0.0 — DRPC 3.8.0 의 Activity/Meter 직접 참조, Unity 6000.0 미제공). 기존 `.meta` GUID 불변·새 파일 쌍 2. EditMode 426(425통과/0실패/1기존 Ignore)·2프로세스 PASS 8/FAIL 0·정적 검증 PASS. **게이트 규칙**: 로드 실패 시 `total 0`+`Passed` 거짓 통과 — 총계 0 을 성공으로 보지 않는다
+
 - 2026-11-29 — **벤더 형제 DLL 최신 태그 정합(라운드 1 계약 6)** — DRPC 3.6.1→3.7.0·Communication 2.7.1→2.8.0(RUDP)·MessageProtocol 3.2.1→3.2.2, 소스젠 DRPC.CodeGenerator 3.7.0·MessageProtocol.CodeGenerator 3.2.2. nuget.org 게시본 3.7.0이 `DisconnectTimeoutMs` 경로를 포함해 ADR-0033 로컬 피드 의존 해소. 마크업: `.meta` GUID 불변·새 파일 0. EditMode 404(403통과/0실패/1기존 Ignore)·2프로세스 PASS 8/FAIL 0·와이어 불변
 
 - 2026-11-02 — **상용화 검토 후속 3건 확정·구현**: 블로커 검토(비소유 RPC 발신자 부재·프로세스당 서버 1개·단일 씬 모델)의 방향 확정 — ① RpcSender 주입 파라미터(ADR-0056·와이어 불변·진단 UNINET017/018) ② additive 씬 동기화(ADR-0057·LoadSceneAdditive/UnloadScene·와이어 11 모드 확장) ③ 매치 배치 모델 프로세스당 1개 확정([[deployment]] 신설). 패키지 0.24.0·생성기 0.3.0. **검증 완료**: 헤드리스 55/55·Unity EditMode 350테스트 349통과/0실패/1기존 Ignore(신규 20종 — SenderContext 6·SceneAdditive 13·기존 SCN-003 재전환 정합 1)·PlayMode 50/50. 리뷰 r1 ISSUES 3건(세대 가드 교찰·finally 불변식 역전·LoadSceneAsync 침묵) 수정 → r2 잔여 1건(주석 산술) → r3 **CLEAN**(XML 증거·동봉 DLL 정합 포함 검증).
