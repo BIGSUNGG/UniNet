@@ -1,3 +1,16 @@
+## 0.31.1
+
+**캐치업 기준선 원자성(UNI-SEC-005) · 복제 틱 할당 제거(UNI-PERF-007/008) — 와이어·기존 공개 동작 불변.**
+
+### Fixed
+
+- **캐치업 기준선 비원자성(UNI-SEC-005, 감사)** — `SendCatchup` 이 서버 공유 `_baselineBatch` 에 수신자 A용 기준선을 쌓다가 중간 예외(파괴된 동적 오브젝트의 transform provider, `SendOwnerUpdate`/`SendSpawn`, 사용자 relevancy hook)로 중단되면 잔여 엔트리가 **다음 수신자의 플러시에 섞여** 나갔고(소유자 전용 필드 교차 노출), 첫 수신자는 받지도 못한 객체가 `_visible`/`_everVisible` 에 기록돼 재진입 기준선이 영구 억제됐다(`ClientConnected` 도 미발화). 수정: catch-up 배치를 **호출 단위 로컬 `BatchBuffer`** 로 분리해 성공 시에만 flush 하고, `_visible`/`_everVisible` 커밋은 해당 객체 기준선이 배치에 들어간 뒤로 미루며 실패 시 되돌린다. 동적 transform 해석은 owner 통보 **전**에 수행하고 실패한 객체만 건너뛰어 나머지 catch-up 은 계속한다. `SendOwnershipBaseline`·`SendVisibilityState` 도 공유 배치를 try/finally 로 비우고, 가시성 재진입에서 기준선 전송이 실패하면 `Seen` 을 되돌려 다음 갱신이 재시도한다. 관측: `NetworkServer.BaselineSkippedCount`(건너뛴 객체 수, 객체당 `LogFault` 1건). `ClientConnected` 발화 시점(기준선·캐치업 이후)·캐치업 순서·와이어는 불변. 문서: `Document/features/connection-lifecycle.md`. 검증: `CatchupBaselineAtomicityTests` 2건(중간 예외 후 다음 수신자 무중복 기준선·첫 수신자 visible 롤백+재시도 완전 기준선), 되돌림 프로브 **2/2 실패** 확인(`Builds/sec005-revertprobe.xml` — 공유 배치+롤백 제거 시 두 테스트 모두 실패).
+
+### Changed
+
+- **복제 틱 후보 할당 제거(UNI-PERF-007, 감사)** — 예산 연기 후보(`DeferredDelta`)를 틱마다 새 객체로 만들지 않고 `Stack<DeferredDelta>` 풀에서 재사용한다. 해제 시 수신자 비트·참조를 정리해 반환하고, tick 밖(캐치업·무효화)에서 제거된 항목은 `_tickActive` 로 즉시/지연 반환을 구분해 이중 반환을 막는다. 변경 sub 1,000개 기준 **647,168 B → 462,848 B/틱**(−184,320 B, ≈−28%, `GC.GetTotalMemory(false)` 24틱 중 증가 틱 중앙값 — 이 런타임은 `GC.GetAllocatedBytesForCurrentThread()` 가 항상 0). 와이어·전달 계약·공개 API 불변.
+- **프레임별 오브젝트 스냅샷 할당 제거(UNI-PERF-008, 감사)** — `NetworkServer.SnapshotObjects(List<(ulong NetId, ServerObjectEntry Entry)>)` 오버로드를 추가하고(기존 `IReadOnlyList` 반환형 유지 — 추가 전용), `UniNetDriver` 가 정적 리스트를 재사용하며 무인자 `TickReplication()` 도 내부 `_tickSnapshot` 을 재사용한다. 버퍼는 호출 간 보관하지 않는 계약이다. 등록 객체 1,000개 기준 **16,384 B → 0 B/호출**. 문서: `Document/features/replication-batching-delivery.md`.
+
 ## 0.31.0
 
 **관심 이탈 정책 — 옵트인 `Hide`, 기본 `Keep`(무변경) · 와이어 16 추가 전용 (UNI-F02b).**

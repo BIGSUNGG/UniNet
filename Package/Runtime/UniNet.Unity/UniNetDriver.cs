@@ -92,7 +92,10 @@ namespace UniNet.Unity
                 List<(ulong NetId, NetworkServer.ServerObjectEntry Entry)> alive = null;
                 try
                 {
-                    objects = server.SnapshotObjects();   // once per frame — shared by the sweep and the tick (avoids a second copy)
+                    // UNI-PERF-008 — snapshot into the reused list (no per-frame array). PumpMain above may have run catch-up
+                    // for a late joiner; catch-up fault-isolates destroyed entries itself (SEC-005), so this order is safe.
+                    server.SnapshotObjects(ObjectsScratch);
+                    objects = ObjectsScratch;   // once per frame — shared by the sweep and the tick (avoids a second copy)
                     alive = SweepDestroyed(server, objects);   // drop destroyed entries and tick only the living ones
                     RecordRewindHistory(alive, Time.unscaledTimeAsDouble);   // P4 — record positions for rewind-tracked objects
                 }
@@ -267,6 +270,7 @@ namespace UniNet.Unity
         }
 
         private static readonly List<(ulong NetId, NetworkServer.ServerObjectEntry Entry)> AliveScratch = new();
+        private static readonly List<(ulong NetId, NetworkServer.ServerObjectEntry Entry)> ObjectsScratch = new();   // UNI-PERF-008 — reused frame snapshot
 
         /// <summary>
         /// Detects network objects that vanished via a plain Destroy, replicates their destruction, and returns only the living entries.

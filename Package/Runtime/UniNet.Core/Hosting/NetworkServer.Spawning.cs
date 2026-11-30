@@ -158,14 +158,46 @@ namespace UniNet.Core.Hosting
         /// <summary>Late-join catch-up — dynamic objects arrive as spawn messages; scene objects as per-sub full-state replication (batched: one message per ~1000 B, not one per sub-object).</summary>
         private void SendCatchup(ServerConnection conn)
         {
-            foreach (var (netId, entry) in SnapshotObjects())
+            // SEC-005 — the batch is local to THIS recipient. The shared buffer used to keep A's unflushed baseline on a
+            // mid-loop fault, and the next recipient's tail flush then delivered A's owner-view state to B. Visibility is
+            // committed only after the whole layout was sent; a failure rolls the additions back so a retry sends the
+            // complete baseline instead of trusting a phantom one (the relevance path only re-sends on a NOT-visible entry).
+            var batch = new BatchBuffer();
+            var added = new List<ulong>();
+            try
             {
-                if (!IsRelevant(entry, conn, netId)) continue;   // irrelevant object — excluded from catch-up (sent on relevance transition)
-                GetVisibleSet(conn.ConnId).Add(netId);
-                GetEverVisibleSet(conn.ConnId).Add(netId);
-                SendBaseline(conn, netId, entry, invalidateDeferred: false, flush: false);   // RunPostSceneReady already pruned the entire recipient once
+                foreach (var (netId, entry) in SnapshotObjects())
+                {
+                    bool relevant;
+                    try { relevant = IsRelevant(entry, conn, netId); }
+                    catch (Exception fault)
+                    {
+                        // A destroyed dynamic object faults its policy/transform read; the frame sweeps it later (the driver
+                        // pumps before SweepDestroyed), so skip only this object and finish the join.
+                        ReportBaselineSkip(conn, netId, fault);
+                        continue;
+                    }
+                    if (!relevant) continue;   // irrelevant object — excluded from catch-up (sent on relevance transition)
+                    if (!SendBaseline(conn, batch, netId, entry, invalidateDeferred: false)) continue;   // transform fault — that object only
+                    GetVisibleSet(conn.ConnId).Add(netId);
+                    GetEverVisibleSet(conn.ConnId).Add(netId);
+                    added.Add(netId);
+                }
+                FlushBaseline(conn, batch);   // one tail flush for the whole catch-up
+                added.Clear();   // committed — nothing left to roll back
             }
-            FlushBaseline(conn);   // one tail flush for the whole catch-up
+            catch
+            {
+                // A channel/write fault aborts the join (the connection is faulty, so it must surface). Discard the unflushed
+                // remainder and undo this recipient's visibility so no object counts as delivered without a baseline.
+                foreach (ulong netId in added)
+                {
+                    GetVisibleSet(conn.ConnId).Remove(netId);
+                    GetEverVisibleSet(conn.ConnId).Remove(netId);
+                }
+                batch.Clear();
+                throw;
+            }
         }
 
         /// <summary>
@@ -175,28 +207,46 @@ namespace UniNet.Core.Hosting
         /// the real owner (OWN-001). Reusing the existing OwnerUpdate wire: the receiver updates the cache synchronously
         /// while replication/spawn payloads apply on the main queue, so a pre-state notice is already visible to them.
         /// </summary>
-        private void SendBaseline(ServerConnection conn, ulong netId, ServerObjectEntry entry, bool invalidateDeferred, bool flush = true)
+        /// <summary>
+        /// Queues one object's baseline into <paramref name="batch"/> (the caller owns flush timing). Returns false when the
+        /// object's spawn transform faulted — the caller skips that object; a fault is logged and counted here.
+        /// </summary>
+        private bool SendBaseline(ServerConnection conn, BatchBuffer batch, ulong netId, ServerObjectEntry entry, bool invalidateDeferred)
         {
-            // Single-object re-entry must prune here; catch-up prunes all objects before its first baseline.
-            if (invalidateDeferred) InvalidateDeferredRecipient(netId, conn.ConnId);
-            conn.Channel.SendOwnerUpdate(netId, entry.OwnerConnId);
             bool isOwner = entry.OwnerConnId == conn.ConnId;
             if (entry.IsDynamic)
             {
-                GetSpawnTransform(entry, out float px, out float py, out float pz, out float qx, out float qy, out float qz, out float qw);
+                // Resolve the transform BEFORE the owner notice so a faulted object leaves no partial effect behind.
+                if (!TryGetSpawnTransform(entry, out float px, out float py, out float pz, out float qx, out float qy, out float qz, out float qw, out Exception fault))
+                {
+                    ReportBaselineSkip(conn, netId, fault);
+                    return false;
+                }
+                // Single-object re-entry must prune here; catch-up prunes all objects before its first baseline.
+                if (invalidateDeferred) InvalidateDeferredRecipient(netId, conn.ConnId);
+                conn.Channel.SendOwnerUpdate(netId, entry.OwnerConnId);
                 SendSpawnState(conn.Channel, netId, entry, px, py, pz, qx, qy, qz, qw, isOwner);
-                if (flush) FlushBaseline(conn);   // spawn is its own wire; nothing was queued, this is a no-op today and keeps the contract explicit
-                return;
+                return true;   // spawn is its own wire — nothing queued, the caller's flush is a no-op
             }
+            if (invalidateDeferred) InvalidateDeferredRecipient(netId, conn.ConnId);
+            conn.Channel.SendOwnerUpdate(netId, entry.OwnerConnId);
             for (byte subId = 0; subId < entry.Subs.Length; subId++)
             {
                 var handler = entry.Subs[subId].Replication;
                 if (handler == null || !handler.HasFields) continue;
                 byte[] state = TryWriteFull(handler, entry.Subs[subId].Instance, isOwner);
                 if (state != null && state.Length > 0)   // null when every field is filtered out by conditions — skip catch-up (also null on a serializer fault — that sub-object is skipped)
-                    AddBaseline(conn, netId, subId, handler.MethodId, state);
+                    AddBaseline(conn, batch, netId, subId, handler.MethodId, state);
             }
-            if (flush) FlushBaseline(conn);
+            return true;
+        }
+
+        /// <summary>SEC-005 — one baseline object dropped because user code (policy / IUniNetSpawnTransform) faulted. Explicit, never silent.</summary>
+        private void ReportBaselineSkip(ServerConnection conn, ulong netId, Exception fault)
+        {
+            _baselineSkipped++;
+            UniNetEnvironment.LogFault(new InvalidOperationException(
+                $"UniNet 기준선 스킵 — 관심/스폰 transform 예외 (conn {conn.ConnId}, netId {netId}).", fault));
         }
 
         /// <summary>
@@ -214,15 +264,24 @@ namespace UniNet.Core.Hosting
         {
             if (!IsRelevant(entry, conn, netId)) return;   // an irrelevant recipient keeps the existing baseline contract — the relevance re-entry re-sends full state (SendBaseline); a hook- or cull-rejected connection must not receive state here
             InvalidateDeferredRecipient(netId, conn.ConnId);
-            for (byte subId = 0; subId < entry.Subs.Length; subId++)
+            try
             {
-                var handler = entry.Subs[subId].Replication;
-                if (handler == null || !handler.HasFields) continue;
-                byte[] state = TryWriteFull(handler, entry.Subs[subId].Instance, isOwner);   // fault-isolated — a throwing user serializer skips that sub-object, not the whole pass
-                if (state != null && state.Length > 0)   // null when conditions filter every field out — also null on a serializer fault
-                    AddBaseline(conn, netId, subId, handler.MethodId, state);
+                for (byte subId = 0; subId < entry.Subs.Length; subId++)
+                {
+                    var handler = entry.Subs[subId].Replication;
+                    if (handler == null || !handler.HasFields) continue;
+                    byte[] state = TryWriteFull(handler, entry.Subs[subId].Instance, isOwner);   // fault-isolated — a throwing user serializer skips that sub-object, not the whole pass
+                    if (state != null && state.Length > 0)   // null when conditions filter every field out — also null on a serializer fault
+                        AddBaseline(conn, _baselineBatch, netId, subId, handler.MethodId, state);
+                }
+                FlushBaseline(conn, _baselineBatch);
             }
-            FlushBaseline(conn);
+            finally
+            {
+                // SEC-005 — one object's baseline shares the server buffer, so a fault must discard the remainder here; a
+                // leftover would ride the next recipient's flush.
+                _baselineBatch.Clear();
+            }
         }
 
         /// <summary>Encodes one isOwner variant of the per-sub spawn state — the same bytes SendSpawnState has always produced.</summary>
@@ -256,6 +315,26 @@ namespace UniNet.Core.Hosting
             qw = 1f;
             if (entry.Instance is IUniNetSpawnTransform provider)
                 provider.GetSpawnTransform(out px, out py, out pz, out qx, out qy, out qz, out qw);
+        }
+
+        /// <summary>SEC-005 — a destroyed dynamic object faults its Unity transform read; that object's baseline is skipped, not the recipient's.</summary>
+        private static bool TryGetSpawnTransform(ServerObjectEntry entry,
+            out float px, out float py, out float pz, out float qx, out float qy, out float qz, out float qw, out Exception fault)
+        {
+            try
+            {
+                GetSpawnTransform(entry, out px, out py, out pz, out qx, out qy, out qz, out qw);
+                fault = null;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                px = py = pz = 0f;
+                qx = qy = qz = 0f;
+                qw = 1f;
+                fault = ex;
+                return false;
+            }
         }
     }
 }

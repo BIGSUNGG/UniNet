@@ -24,7 +24,16 @@ namespace UniNet.Core.Hosting
         /// Without a time argument it runs in immediate mode (no rate, starvation, or budget policy) — the P2-compatible path.
         /// </summary>
         public void TickReplication()
-            => TickReplication(SnapshotObjects());
+        {
+            // UNI-PERF-008 — the snapshot buffer is reused; the re-entrancy guard runs BEFORE it is filled so a nested call
+            // cannot overwrite the outer tick's input.
+            if (_tickActive) throw new InvalidOperationException(TickReentrancyMessage);
+            SnapshotObjects(_tickSnapshot);
+            TickReplication(_tickSnapshot);
+        }
+
+        private const string TickReentrancyMessage =
+            "[UniNet] TickReplication은 재진입할 수 없습니다 — 훅/콜백에서 직접 호출하지 마세요(replication tick)";
 
         /// <summary>Tick overload accepting a snapshot — immediate mode (no policy applied).</summary>
         public void TickReplication(IReadOnlyList<(ulong NetId, ServerObjectEntry Entry)> objects)
@@ -39,7 +48,7 @@ namespace UniNet.Core.Hosting
         public void TickReplication(IReadOnlyList<(ulong NetId, ServerObjectEntry Entry)> objects, double time)
         {
             if (_tickActive)
-                throw new InvalidOperationException("[UniNet] TickReplication은 재진입할 수 없습니다 — 훅/콜백에서 직접 호출하지 마세요(replication tick)");
+                throw new InvalidOperationException(TickReentrancyMessage);
             _tickActive = true;
             try
             {
@@ -113,22 +122,9 @@ namespace UniNet.Core.Hosting
                                 sub.LastBaselineTime = time;
                                 sub.QuiescenceResent = true;   // this full baseline already heals a lost final delta — no extra quiescence resend for the current quiet stretch
                                 if (!captured) { CaptureObjectOverflow(connections.Count); captured = true; }   // R5 — first candidate of this object owns the capture
-                                _pending.Add(new DeferredDelta
-                                {
-                                    NetId = netId,
-                                    SubId = subId,
-                                    MethodId = handler.MethodId,
-                                    Owner = TryWriteFull(handler, sub.Instance, true),
-                                    Others = TryWriteFull(handler, sub.Instance, false),
-                                    SenderType = sub.Instance.GetType(),
-                                    Priority = policy?.NetworkPriority ?? 1f,
-                                    EnqueuedAt = time,
-                                    RelevantMask = relevantMask,
-                                    RelevantOverflow = ObjectOverflowWords,
-                                    OverflowOffset = _objectOverflowOffset,
-                                    Seq = _seq++,
-                                    ForceReliable = true,
-                                });
+                                AddPendingCandidate(netId, subId, handler.MethodId,
+                                    TryWriteFull(handler, sub.Instance, true), TryWriteFull(handler, sub.Instance, false),
+                                    sub.Instance.GetType(), policy?.NetworkPriority ?? 1f, time, relevantMask, forceReliable: true);
                             }
                         }
 
@@ -165,22 +161,9 @@ namespace UniNet.Core.Hosting
                                 sub.QuiescenceResent = true;
                                 sub.LastBaselineTime = time;   // the quiescence resend IS a full baseline — the periodic interval restarts from here
                                 if (!captured) { CaptureObjectOverflow(connections.Count); captured = true; }
-                                _pending.Add(new DeferredDelta
-                                {
-                                    NetId = netId,
-                                    SubId = subId,
-                                    MethodId = handler.MethodId,
-                                    Owner = TryWriteFull(handler, sub.Instance, true),
-                                    Others = TryWriteFull(handler, sub.Instance, false),
-                                    SenderType = sub.Instance.GetType(),
-                                    Priority = policy?.NetworkPriority ?? 1f,
-                                    EnqueuedAt = time,
-                                    RelevantMask = relevantMask,
-                                    RelevantOverflow = ObjectOverflowWords,
-                                    OverflowOffset = _objectOverflowOffset,
-                                    Seq = _seq++,
-                                    ForceReliable = true,
-                                });
+                                AddPendingCandidate(netId, subId, handler.MethodId,
+                                    TryWriteFull(handler, sub.Instance, true), TryWriteFull(handler, sub.Instance, false),
+                                    sub.Instance.GetType(), policy?.NetworkPriority ?? 1f, time, relevantMask, forceReliable: true);
                             }
                             continue;
                         }
@@ -192,22 +175,8 @@ namespace UniNet.Core.Hosting
                         sub.NextSendReliable = false;
 
                         if (!captured) { CaptureObjectOverflow(connections.Count); captured = true; }
-                        _pending.Add(new DeferredDelta
-                        {
-                            NetId = netId,
-                            SubId = subId,
-                            MethodId = handler.MethodId,
-                            Owner = toOwner,
-                            Others = toOthers,
-                            SenderType = sub.Instance.GetType(),
-                            Priority = policy?.NetworkPriority ?? 1f,
-                            EnqueuedAt = timed ? time : 0,
-                            RelevantMask = relevantMask,
-                            RelevantOverflow = ObjectOverflowWords,
-                            OverflowOffset = _objectOverflowOffset,
-                            Seq = _seq++,
-                            ForceReliable = flushReliable,
-                        });
+                        AddPendingCandidate(netId, subId, handler.MethodId, toOwner, toOthers, sub.Instance.GetType(),
+                            policy?.NetworkPriority ?? 1f, timed ? time : 0, relevantMask, flushReliable);
                     }
                 }
 
@@ -379,9 +348,10 @@ namespace UniNet.Core.Hosting
             }
             finally
             {
-                // A hook/channel fault may abort anywhere; only retained queue entries keep pool ownership.
+                // A hook/channel fault may abort anywhere; only retained queue entries keep pool ownership. Every other
+                // candidate returns to the reuse pool with its payload views dropped (UNI-PERF-007).
                 foreach (var item in _pending)
-                    if (!item.Queued) item.ReleaseRecipients();
+                    if (!item.Queued) RetireDelta(item);
                 _pending.Clear();
             }
         }
@@ -399,6 +369,34 @@ namespace UniNet.Core.Hosting
         /// <summary>FR-06 — whether the deferred queue already holds an entry for this (NetId, SubId) key. R2-F05 — the
         /// queue is coalesced per key and indexed by it, so this is a hash probe, not a scan of the queue.</summary>
         private bool QueueHoldsKey(ulong netId, byte subId) => _queueByKey.ContainsKey((netId, subId));
+
+        /// <summary>
+        /// UNI-PERF-007 — builds one tick candidate from the reuse pool. The payload views, group priority and this object's
+        /// already-captured relevance words are exactly what the previous object initializer read; Seq is assigned here.
+        /// </summary>
+        private void AddPendingCandidate(ulong netId, byte subId, int methodId, byte[] owner, byte[] others, Type senderType,
+            float priority, double enqueuedAt, ulong relevantMask, bool forceReliable)
+        {
+            var item = _deltaPool.Count > 0 ? _deltaPool.Pop() : new DeferredDelta();
+            item.NetId = netId;
+            item.SubId = subId;
+            item.MethodId = methodId;
+            item.Owner = owner;
+            item.Others = others;
+            item.SenderType = senderType;
+            item.Priority = priority;
+            item.EnqueuedAt = enqueuedAt;
+            item.RelevantMask = relevantMask;
+            item.RelevantOverflow = ObjectOverflowWords;
+            item.OverflowOffset = _objectOverflowOffset;
+            item.OverflowPooled = false;
+            item.Recipients = null;
+            item.SortScore = 0;
+            item.Queued = false;
+            item.Seq = _seq++;
+            item.ForceReliable = forceReliable;
+            _pending.Add(item);
+        }
 
         private void DeferDelta(DeferredDelta item, ServerObjectEntry entry, IReadOnlyList<ServerConnection> connections, ref long[] recipientIds)
         {
@@ -573,7 +571,10 @@ namespace UniNet.Core.Hosting
                 if (_queueByKey.TryGetValue(key, out var mapped) && ReferenceEquals(mapped, item))
                     _queueByKey.Remove(key);
                 item.Queued = false;
-                item.ReleaseRecipients();
+                // Inside a tick the entry is still listed in _pending (whose finally retires it) — retiring twice would hand
+                // one instance to two future candidates, so only the outside-tick path (pumped catch-up/ownership) pools it here.
+                if (_tickActive) item.ReleaseRecipients();
+                else RetireDelta(item);
             }
             if (keep < _queue.Count) _queue.RemoveRange(keep, _queue.Count - keep);
         }

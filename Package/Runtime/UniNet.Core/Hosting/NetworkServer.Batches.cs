@@ -17,13 +17,13 @@ namespace UniNet.Core.Hosting
         public sealed partial class NetworkServer
     {
 
-        private void AddBaseline(ServerConnection conn, ulong netId, byte subId, int methodId, byte[] state)
+        private void AddBaseline(ServerConnection conn, BatchBuffer batch, ulong netId, byte subId, int methodId, byte[] state)
         {
-            _baselineBatch.Add(new ReplicateEntry(netId, subId, methodId, state));
-            if (_baselineBatch.Bytes >= BaselineBatchBytes) FlushBaseline(conn);
+            batch.Add(new ReplicateEntry(netId, subId, methodId, state));
+            if (batch.Bytes >= BaselineBatchBytes) FlushBatch(batch, conn.Channel, unreliable: false);
         }
 
-        private void FlushBaseline(ServerConnection conn) => FlushBatch(_baselineBatch, conn.Channel, unreliable: false);
+        private void FlushBaseline(ServerConnection conn, BatchBuffer batch) => FlushBatch(batch, conn.Channel, unreliable: false);
 
         private void FlushBatch(BatchBuffer batch, IUniNetSystemChannel channel, bool unreliable)
         {
