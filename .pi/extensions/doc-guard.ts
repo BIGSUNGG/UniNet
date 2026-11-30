@@ -51,12 +51,13 @@ interface DocGuardPi {
 
 const DOC_DIR = "Document/";
 const MAX_NUDGES = 2;
-// 이 경로의 변경은 "코드 변경"으로 세지 않는다 (하네스 설정·메타 파일)
+// 이 경로의 변경은 "코드 변경"으로 세지 않는다 (하네스 설정·메타 파일·작업 산출물)
 const IGNORED_PREFIXES = [
 	".pi",
 	".pi-",
 	".obsidian",
 	".git",
+	".crew", // 오케스트레이션 로그·리포트·리뷰 산출물(untracked) — 코드가 아니다
 	"Document/",
 	".gitignore",
 	".gitattributes",

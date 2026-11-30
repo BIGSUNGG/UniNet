@@ -19,7 +19,7 @@
 | 구조 리뷰 기준 | `.pi/skills/review-structure/` | reviewer 참조 — 레이어링·의존성·SOLID·과잉 추상화(YAGNI) 체크리스트 |
 | 보안 리뷰 기준 | `.pi/skills/review-security/` | reviewer 참조 — 서버 권위·신뢰 경계·RPC/직렬화·리소스 소진 체크리스트 |
 | 속도 리뷰 기준 | `.pi/skills/review-performance/` | reviewer 참조 — hot path GC 압력·할당·잠금·복잡도 체크리스트 |
-| 문서 감시 훅 | `.pi/extensions/doc-guard.ts` | agent_settled 시 git 상태 검사. 코드 변경 있는데 `Document/` 미갱신이면 경고 표시 + follow-up 재촉(최대 2회). 대화형(tui) 세션에서만 작동 |
+| 문서 감시 훅 | `.pi/extensions/doc-guard.ts` | agent_settled 시 git 상태 검사. 코드 변경 있는데 `Document/` 미갱신이면 경고 표시 + follow-up 재촉(최대 2회). 대화형(tui) 세션에서만 작동. 코드 변경 판정에서 `Document/`·`.pi*`·`.crew`·루트 `*.md` 등 비코드 경로는 제외 |
 | 리뷰어 에이전트 | `.pi/agents/reviewer.md` | 읽기 전용 검토. 첫 줄 `CLEAN` 또는 `ISSUES` 판정. 빌트인 reviewer를 프로젝트 스코프로 재정의 |
 
 ## Unity 작업 수단 (Unity CLI)
