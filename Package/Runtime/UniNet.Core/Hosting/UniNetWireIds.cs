@@ -61,5 +61,10 @@ namespace UniNet.Core.Hosting
         /// <summary>Wire 15 — client → server: intentional leave notice, empty payload — the server skips the grace save
         /// and burns the resume token (ADR-0046/REC-002).</summary>
         public const int IntentionalLeave = 15;
+
+        /// <summary>Wire 16 — server → client: interest hide/show [netId][visible] (F02b). Sent only when
+        /// <see cref="InterestFilterOptions.ExitPolicy"/> is <see cref="InterestExitPolicy.Hide"/>; the object stays
+        /// spawned on the client and re-entry restores it with the usual relevance baseline.</summary>
+        public const int Visibility = 16;
     }
 }
