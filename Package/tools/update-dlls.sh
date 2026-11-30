@@ -12,22 +12,22 @@ REPO_ROOT="$(cd "$PKG_ROOT/.." && pwd)"
 
 # 기반 스택 버전 고정 — 갱신 시 여기만 바꾼다
 declare -A VERSIONS=(
-  [Communication.Network.RUDP.Client]=3.4.1
-  [Communication.Network.RUDP.Server]=3.4.1
-  [Communication.Network.RUDP.Shared]=3.4.1
+  [Communication.Network.RUDP.Client]=3.4.2
+  [Communication.Network.RUDP.Server]=3.4.2
+  [Communication.Network.RUDP.Shared]=3.4.2
   # DRPC 3.11 의 TCP 전송 선택(F09)이 Communication 의 TCP 어셈블리를 참조한다 — 동봉 없이는 Unity 가 로드 실패한다.
-  [Communication.Network.TCP.Client]=3.4.1
-  [Communication.Network.TCP.Server]=3.4.1
-  [Communication.Network.TCP.Shared]=3.4.1
-  [Communication.Shared]=3.4.1
-  [DRPC.Attribute]=3.11.1
-  [DRPC.Client]=3.11.1
-  [DRPC.Server]=3.11.1
-  [DRPC.Shared]=3.11.1
-  [DRPC.CodeGenerator]=3.11.1
-  [MessageProtocol]=3.6.4
-  [MessageProtocol.CodeGenerator]=3.6.4
-  [MessageProtocol.Core]=3.6.4
+  [Communication.Network.TCP.Client]=3.4.2
+  [Communication.Network.TCP.Server]=3.4.2
+  [Communication.Network.TCP.Shared]=3.4.2
+  [Communication.Shared]=3.4.2
+  [DRPC.Attribute]=3.11.2
+  [DRPC.Client]=3.11.2
+  [DRPC.Server]=3.11.2
+  [DRPC.Shared]=3.11.2
+  [DRPC.CodeGenerator]=3.11.2
+  [MessageProtocol]=3.6.5
+  [MessageProtocol.CodeGenerator]=3.6.5
+  [MessageProtocol.Core]=3.6.5
   [LiteNetLib]=2.1.4
   [BouncyCastle.Cryptography]=2.7.0
   # DRPC 관측성(Meter/ActivitySource) 하드 의존 — Unity 6000.0 Managed 미제공이라 동봉 필수

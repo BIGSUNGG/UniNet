@@ -14,12 +14,12 @@
 
 | 그룹 | 버전 | 어셈블리 |
 | --- | --- | --- |
-| MessageProtocol | 3.6.4 | `MessageProtocol` · `MessageProtocol.Core` |
-| Communication | 3.4.1 | `Communication.Shared` · `Communication.Network.RUDP.Shared` · `.Client` · `.Server` |
-| DRPC | 3.11.1 | `DRPC.Attribute` · `DRPC.Shared` · `DRPC.Client` · `DRPC.Server` |
-| 관측성 전이 의존 | DiagnosticSource 8.0.1 · Unsafe 6.0.0 | `System.Diagnostics.DiagnosticSource` · `System.Runtime.CompilerServices.Unsafe` — DRPC 3.11.1 의 `Activity`/`Meter` 직접 참조 때문에 필수(Unity 6000.0 미제공) |
+| MessageProtocol | 3.6.5 | `MessageProtocol` · `MessageProtocol.Core` |
+| Communication | 3.4.2 | `Communication.Shared` · `Communication.Network.RUDP.Shared` · `.Client` · `.Server` |
+| DRPC | 3.11.2 | `DRPC.Attribute` · `DRPC.Shared` · `DRPC.Client` · `DRPC.Server` |
+| 관측성 전이 의존 | DiagnosticSource 8.0.1 · Unsafe 6.0.0 | `System.Diagnostics.DiagnosticSource` · `System.Runtime.CompilerServices.Unsafe` — DRPC 3.11.2 의 `Activity`/`Meter` 직접 참조 때문에 필수(Unity 6000.0 미제공) |
 | 서드파티 | LiteNetLib 2.1.4 · BouncyCastle.Cryptography 2.7.0 | `LiteNetLib` · `BouncyCastle.Cryptography` |
-| 소스젠 (`Analyzers/`) | DRPC.CodeGenerator 3.11.1 · MessageProtocol.CodeGenerator 3.6.4 · UniNet.CodeGenerator 0.3.2 | RoslynAnalyzer 라벨 |
+| 소스젠 (`Analyzers/`) | DRPC.CodeGenerator 3.11.2 · MessageProtocol.CodeGenerator 3.6.5 · UniNet.CodeGenerator 0.3.2 | RoslynAnalyzer 라벨 |
 
 - 저장소는 **공개** — 소비자 인증 불필요. (사설 전환 시: Unity가 git clone에 로컬 git 자격증명을 사용한다 — 에디터 실행 계정에서 `git clone <url>`이 성공하면 UPM 설치도 성공)
 
