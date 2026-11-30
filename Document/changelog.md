@@ -5,6 +5,15 @@
 
 ## [2026-12-01]
 
+### Fixed
+
+- **UNI-SEC-005 — 캐치업 기준선 비원자성** — `SendCatchup` 이 공유 `_baselineBatch` 를 쓰던 것을 호출 단위 `BatchBuffer` 로 바꿔, 중간 예외(파괴된 동적 오브젝트 transform provider·채널 송신·사용자 relevancy hook)로 중단된 수신자의 초안이 **다음 수신자의 플러시에 섞이지 않는다**(소유자 전용 필드 교차 노출 차단). `_visible`/`_everVisible` 는 해당 객체 기준선이 배치에 들어간 뒤에만 커밋하고 실패 시 롤백해, 받지 못한 객체가 재진입 기준선을 영구 억제하는 phantom 을 없앴다. 동적 transform 해석을 owner 통보 전으로 옮기고 실패 객체만 건너뛰며 나머지 catch-up 은 계속한다 — 관측 `NetworkServer.BaselineSkippedCount` + 객체당 `LogFault` 1건. `SendOwnershipBaseline`·`SendVisibilityState` 는 공유 배치를 try/finally 로 비우고, 가시성 재진입 기준선 실패 시 `Seen` 을 되돌려 재시도한다. `ClientConnected` 시점·캐치업 순서·와이어 불변. 문서: [[features/connection-lifecycle]]. 검증: `CatchupBaselineAtomicityTests` 2건, 되돌림 프로브 2/2 실패(`Builds/sec005-revertprobe.xml`).
+
+### Changed
+
+- **UNI-PERF-007 — 복제 틱 후보 할당 제거** — `DeferredDelta` 를 `Stack<DeferredDelta>` 풀에서 재사용(해제 시 수신자 비트·참조 정리, tick 밖 제거는 `_tickActive` 로 반환 시점 구분). 변경 sub 1,000개 기준 틱당 **647,168 B → 462,848 B**(≈−28%, `GC.GetTotalMemory(false)` 증가 틱 중앙값). 와이어·전달 계약 불변.
+- **UNI-PERF-008 — 프레임별 스냅샷 할당 제거** — `SnapshotObjects(List<(ulong, ServerObjectEntry)>)` 오버로드(추가 전용, 기존 반환형 유지), `UniNetDriver` 정적 리스트 재사용, 무인자 `TickReplication()` 의 `_tickSnapshot` 재사용. 객체 1,000개 기준 **16,384 B → 0 B/호출**. 문서: [[features/replication-batching-delivery]].
+
 ### Added
 
 - **UNI-F02b — 관심 이탈 정책(기본 Keep)** — 관심 밖으로 나간 오브젝트의 클라이언트 인스턴스 처리 방식을 정하는 `InterestFilterOptions.ExitPolicy`(`InterestExitPolicy { Keep, Hide }`, 기본 `Keep`)를 추가했다. `Keep` 은 F02b 이전과 동일(숨김 신호 0·와이어 16 미사용·클라이언트는 마지막 상태 유지). `Hide` 는 이탈한 연결에만 와이어 16 `[netId][visible=false]` 를 ReliableOrdered 1회 보내고 재진입 시 `visible=true` → 기존 스폰 기준선 순서로 복구하며, 클라이언트는 `UniNetSpawn.ApplyVisibility` 로 `Renderer` 만 끈다(파괴/재스폰 없음). 소유 연결의 오브젝트는 숨기지 않고(소유권 예외) 숨겨진 연결로 소유권이 넘어오면 즉시 show, 연결 해제·파괴 시 `_hidden` 장부를 정리한다. 새 시스템 전송은 `IUniNetSystemChannel.SendVisibility` 기본 no-op + `SystemChannelDecorator`/`ProfiledSystemChannel` 전달·9바이트 계상. 문서: [[features/rpc-interest-filter]]·`README.md`·`skills/uninet/SKILL.md`·`Package/CHANGELOG.md` 0.31.0. 검증: `InterestExitPolicyTests` 4건(기본 Keep 불변·Hide 1회 후 미전송·재진입 show→기준선→델타 복구·소유권 예외).

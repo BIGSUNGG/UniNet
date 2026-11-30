@@ -120,6 +120,8 @@
 
 ## 최근 변경 (자세한 것은 [[changelog]])
 
+- 2026-12-01 — **최종2 감사 수정 3건**: ① UNI-SEC-005 — 캐치업 기준선을 호출 단위 로컬 배치로 원자화(중간 예외 잔여가 다음 수신자에게 flush되지 않음)하고 `_visible`/`_everVisible` 커밋을 기준선 enqueue 후로 이동·실패 시 롤백, 동적 transform 실패 객체만 skip(`BaselineSkippedCount`)하고 나머지 catch-up 계속. ② UNI-PERF-007 — `DeferredDelta` 풀 재사용으로 후보 객체 할당 제거(1,000 sub 647,168→462,848 B/틱). ③ UNI-PERF-008 — `SnapshotObjects(List<...>)` 오버로드·드라이버 재사용 버퍼로 프레임별 배열 할당 제거(1,000 객체 16,384→0 B). 와이어 불변. 패키지 0.31.1. [[features/connection-lifecycle]]·[[features/replication-batching-delivery]]
+
 - 2026-11-30 — **L 기능 Wave 3 — 히트박스 포즈 리와인드(UNI-F03) · 입력 정지 압축(UNI-F10)**: ① `NetworkRewindHistory` 추적 개체에 위치+회전 이력을 옵트인으로 기록(깊이·간격·최대 개체 수·최대 되감기 초)하고 서버 판정 API `TryGetHistoricalPose` 를 추가 — 상한/창 초과·OFF·버퍼 없음은 false+현재 포즈 fallback, 서버 로컬 샘플이라 와이어 불변, OFF는 포즈 버퍼 미할당. ② 동일 이동 입력이 연속되면 전송을 생략하고 최대 8틱 경계에서 `holdCount` 1바이트를 덧붙인 하트비트로 압축 — 서버가 빈 큐 hold-last 스텝을 빼고 시퀀스를 재구성해 ack를 순서대로 전진, 압축/비압축 상태 해시 동일, 기본 OFF는 0.29.0과 바이트 동일. 패키지 0.30.0. [[features/hitbox-pose-rewind]]·[[features/move-input-compression]]
 
 - 2026-11-29 — **L 기능 Wave 1 — 스냅샷 틱 스탬프(UNI-F05) · 네트워크 부모(UNI-F08)**: ① 복제 배치(와이어 13) 끝에 서버 송신 시각 8바이트 **추가 전용 트레일러**(`NetworkServer.StampSnapshotTime`, 기본 OFF) + 생성기가 `UniNetSnapshotClock` 앰비언트로 적용 구간에 노출 → `NetworkTransform` 이 **서버 시간축** 보간(도착시간축 옵트인 대체·`SnapshotBuffer` 가 시간 역행을 버려 늦은 기준선이 축을 오염시키지 못함). 기존 디코더는 `count` 이후 바이트를 읽지 않아 **프로토콜 범프 없이 구버전과 공존**. ② `NetworkParent` — 부모 **신원**(netId+슬롯)+자식 로컬 자세를 `[Replicated]` 상태로 복제(새 와이어 없음)·서버 권위 `TrySetParent/ClearParent`·자기/자손 거부(순환 차단)·클라 해석은 `NetworkClient.Get`이라 씬 전환·늦은 등록에도 링크 유지·부모 파괴 승격 정책 문서화. 패키지 0.28.0·생성기 0.3.2. [[features/snapshot-tick-interpolation]]·[[features/network-parent]]·ADR-0060·0061

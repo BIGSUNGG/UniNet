@@ -395,6 +395,20 @@ namespace UniNet.Core.Hosting
             }
         }
 
+        /// <summary>
+        /// UNI-PERF-007 — returns a candidate that left every list to the reuse pool. Payload views are dropped so the pool never
+        /// pins state arrays; only the ~100 B candidate object is retained and its fields are overwritten on the next rent.
+        /// </summary>
+        private void RetireDelta(DeferredDelta item)
+        {
+            item.ReleaseRecipients();
+            item.Owner = null;
+            item.Others = null;
+            item.SenderType = null;
+            item.Queued = false;
+            _deltaPool.Push(item);
+        }
+
         /// <summary>Per-connection accumulation buffer for one tick's replication batch (entries + running wire size).</summary>
         private sealed class BatchBuffer
         {

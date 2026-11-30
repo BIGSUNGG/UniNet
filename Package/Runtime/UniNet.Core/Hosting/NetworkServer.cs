@@ -169,6 +169,20 @@ namespace UniNet.Core.Hosting
         }
 
         /// <summary>
+        /// UNI-PERF-008 — the same snapshot into a caller-owned buffer (cleared first), so a per-frame caller can reuse one
+        /// list instead of allocating a new array every tick. Read-only only for the call: do not retain it across ticks.
+        /// </summary>
+        public void SnapshotObjects(List<(ulong NetId, ServerObjectEntry Entry)> buffer)
+        {
+            if (buffer == null) throw new ArgumentNullException(nameof(buffer));
+            lock (_gate)
+            {
+                buffer.Clear();
+                foreach (var kv in _objects) buffer.Add((kv.Key, kv.Value));
+            }
+        }
+
+        /// <summary>
         /// ADR-0057 — the scene sequence a freshly-approved joiner must load (in order) with each entry's wire-11 mode.
         /// A pending Replace supersedes the old world (joiner loads only the new scene — the old set is dead state).
         /// A pending Additive appends after the active set. A pending Unload is EXCLUDED — the joiner never loads a
@@ -239,6 +253,14 @@ namespace UniNet.Core.Hosting
         public int DeferredSendCount => _queue.Count;
 
         /// <summary>
+        /// SEC-005 — cumulative baseline objects skipped because user code (IUniNetReplicationPolicy / IUniNetSpawnTransform)
+        /// faulted while a recipient was being caught up or restored. The fault is fault-logged and the join continues for
+        /// every other object; the skipped one keeps no visibility record, so its baseline is retried on the next pass.
+        /// Observation counter (main thread).
+        /// </summary>
+        public long BaselineSkippedCount => _baselineSkipped;
+
+        /// <summary>
         /// FR-06 — cumulative deferrals coalesced into an already-queued entry for the same (NetId, SubId). The retained
         /// entry is rewritten to the LATEST full state (semantic-preserving replacement: any receiver converges from any
         /// prior state, collections included — a tag-1 full, never an op-delta replay). Observation counter (main thread).
@@ -287,8 +309,20 @@ namespace UniNet.Core.Hosting
         internal int MaxDeferredDeltas { get; set; } = DefaultMaxDeferredDeltas;
 
         /// <summary>Sends a relevancy transition — the same entry baseline as catch-up (ownership notice first, then spawn/full state), outside the budget.</summary>
-        private void SendVisibilityState(ServerConnection conn, ulong netId, ServerObjectEntry entry)
-            => SendBaseline(conn, netId, entry, invalidateDeferred: true);
+        private bool SendVisibilityState(ServerConnection conn, ulong netId, ServerObjectEntry entry)
+        {
+            try
+            {
+                if (!SendBaseline(conn, _baselineBatch, netId, entry, invalidateDeferred: true)) return false;
+                FlushBaseline(conn, _baselineBatch);
+                return true;
+            }
+            finally
+            {
+                // SEC-005 — shared buffer: a fault discards the remainder instead of flushing it to the next recipient.
+                _baselineBatch.Clear();
+            }
+        }
 
         /// <summary>
         /// The one subscriber-isolation loop every lifecycle event raise goes through (the first exception never silences

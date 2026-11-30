@@ -182,8 +182,10 @@ namespace UniNet.Core.Hosting
                     if (cell.Seen.Add(netId))
                     {
                         ShowHidden(conn, netId);   // F02b — re-entry: clear the hide BEFORE the baseline (same reliable-ordered lane)
-                        if (!everNew || entry.IsDynamic)
-                            SendVisibilityState(conn, netId, entry);   // re-entry baseline restore · dynamic object creation
+                        // SEC-005 — a faulted (skipped) baseline must not count as delivered: drop the visibility mark so the
+                        // next tick retries it instead of the object staying phantom-visible forever.
+                        if ((!everNew || entry.IsDynamic) && !SendVisibilityState(conn, netId, entry))
+                            cell.Seen.Remove(netId);
                     }
                 }
                 else

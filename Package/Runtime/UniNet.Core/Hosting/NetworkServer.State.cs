@@ -93,6 +93,14 @@ namespace UniNet.Core.Hosting
         private long _seq;
         private long _deferredCoalesced;   // FR-06 — deferrals merged into a retained latest-full-state entry
         private long _deferredForcedSends;   // FR-06 — entries force-sent past the budget because the queue hit the cap
+        private long _baselineSkipped;   // SEC-005 — baseline objects skipped by a policy/transform fault (fault-logged, counter is public)
+
+        // UNI-PERF-007 — candidates released after a tick are reused instead of re-allocated (a changed sub used to allocate one
+        // DeferredDelta per tick). Only non-queued candidates ever enter; queued ones keep their payloads and words.
+        private readonly Stack<DeferredDelta> _deltaPool = new();
+
+        // UNI-PERF-008 — the no-argument immediate tick's snapshot buffer, reused across calls (the driver passes its own).
+        private readonly List<(ulong NetId, ServerObjectEntry Entry)> _tickSnapshot = new();
 
         // Batched replication — per-connection accumulation buffers (parallel to the tick's connection snapshot;
         // index-stable for the duration of one TickReplication call). Cleared and reused every tick.
