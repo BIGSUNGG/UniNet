@@ -788,6 +788,9 @@ namespace UniNet.Unity
         public static void Apply(ulong netId, float px, float py, float pz, float qx, float qy, float qz, float qw,
             ulong prefabId, byte subCount, ulong[] typeKeys, byte[][] states) { }
         public static void Remove(ulong netId) { }
+        // F02b — generated code emits this for interest hide/show; the fixture must declare every runtime member the
+        // generator can call, or the headless harness fails to compile generated code that the real runtime accepts.
+        public static void ApplyVisibility(ulong netId, bool visible) { }
     }
     public static class UniNetManager
     {
