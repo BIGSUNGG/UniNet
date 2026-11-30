@@ -298,7 +298,8 @@ namespace UniNet.CodeGenerator
             else
             {
                 rep.IsMessage = IsMessageType(field.Type);
-                if (!rep.IsMessage && (Emitter.WriteCall(field.Type) == null || Emitter.ReadCall(field.Type) == null))
+                rep.IsNetworkBehaviourRef = Emitter.IsNetworkBehaviourRef(field.Type);
+                if (!rep.IsMessage && !rep.IsNetworkBehaviourRef && (Emitter.WriteCall(field.Type) == null || Emitter.ReadCall(field.Type) == null))
                 {
                     Report(Diagnostics.UnsupportedType, field.Locations[0], field.Type.ToDisplayString(), field.Name);
                     return;
@@ -603,6 +604,9 @@ namespace UniNet.CodeGenerator
         /// <summary>Whether the ELEMENT is a [Message] type (element serialization path).</summary>
         public bool ElemIsMessage;
 
+        /// <summary>F06 — the field is a NetworkBehaviour (or derived component) reference — serialized as its NetId+SubId identity, resolved on the receiving side.</summary>
+        public bool IsNetworkBehaviourRef;
+
         /// <summary>Whether the InitialOnly condition is set (excluded from delta tracking).</summary>
         public bool IsInitialOnly => (Condition & CondInitialOnly) != 0;
 
@@ -652,7 +656,7 @@ namespace UniNet.CodeGenerator
             Make(3, "RPC 메서드는 partial 선언이어야 함", "RPC 메서드 '{0}' ({1}) 은(는) 본문 없이 partial 로 선언하고 구현은 {0}_Implementation 에 작성해야 합니다", DiagnosticSeverity.Error);
 
         public static readonly DiagnosticDescriptor UnsupportedType =
-            Make(2, "지원하지 않는 타입", "타입 '{0}' 은(는) RPC/리플리케이션 매개변수로 지원되지 않습니다 ('{1}') — 기본형·string·enum(underlying 정수형)·[Message] 마킹 타입(NonId 제외)을 지원하고, RPC 인자는 여기에 Vector2/3/4·Quaternion·1차원 T[]/List<T>(요소는 기본형·string·enum·[Message]·Vector, 중첩 컬렉션 제외)가 추가됩니다", DiagnosticSeverity.Error);
+            Make(2, "지원하지 않는 타입", "타입 '{0}' 은(는) RPC/리플리케이션 매개변수로 지원되지 않습니다 ('{1}') — 기본형·string·enum(underlying 정수형)·[Message] 마킹 타입(NonId 제외)·NetworkBehaviour(파생 포함) 참조를 지원하고, RPC 인자는 여기에 Vector2/3/4·Quaternion·1차원 T[]/List<T>(요소는 기본형·string·enum·[Message]·Vector, 참조·중첩 컬렉션 제외)가 추가됩니다", DiagnosticSeverity.Error);
 
         public static readonly DiagnosticDescriptor ImplementationMissing =
             Make(4, "_Implementation 누락/불일치", "RPC '{0}' 에 대응하는 '{0}_Implementation' 메서드가 없거나 시그니처가 일치하지 않습니다", DiagnosticSeverity.Error);

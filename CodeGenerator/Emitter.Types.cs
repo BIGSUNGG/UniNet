@@ -12,7 +12,7 @@ namespace UniNet.CodeGenerator
 
         /// <summary>RPC-argument classification (GEN-004) — shared by the Parser's acceptance gate (IsRpcArgSupported)
         /// and the emit helpers below, so the two can never diverge (single source of truth).</summary>
-        internal enum ArgKind { Unsupported, Scalar, Vector2, Vector3, Vector4, Quaternion, Array, List }
+        internal enum ArgKind { Unsupported, Scalar, Vector2, Vector3, Vector4, Quaternion, Array, List, NetworkBehaviour }
 
         internal enum MaskUse { Delta, Full }
     }

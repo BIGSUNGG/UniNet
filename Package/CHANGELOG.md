@@ -1,10 +1,15 @@
 ## 0.29.0
 
-**원격 적용 시각 보정 — 옵트인, 기본 OFF·와이어 불변 (UNI-F04).**
+**원격 적용 시각 보정 — 옵트인, 기본 OFF·와이어 불변 (UNI-F04) · 오브젝트 참조 직렬화 (UNI-F06).**
 
 ### Added
 
+- **오브젝트 참조 직렬화(생성기 0.3.3, UNI-F06)** — `[Replicated]` 필드와 RPC 인자에 `NetworkBehaviour` 및 그 파생 컴포넌트 참조를 그대로 넣을 수 있다. 참조는 **정체성**(`netId` 8B + `SubId` 1B = 9바이트)으로만 실리고, 수신 측이 살아있는 오브젝트 표(`UniNetEnvironment.Client` → `.Server`)에서 해석한다 — 스폰·소유권·`NetworkParent`가 이미 쓰는 표현의 재사용이라 새 와이어·프로토콜 범프가 없다. `null`은 `netId 0` 센티널 8바이트(카운터 미증가), 해석 실패(미등록·디스폰·타입 불일치)는 예외 대신 `null` + `UniNetReference.UnresolvedCount`. 공개 표면: `UniNetReference.Write`·`Read<T>`·`Resolve`·`TryGet<T>`·`UnresolvedCount`·`ResetDiagnostics`. 참조 필드의 델타 마스크만 `ReferenceEquals`로 비교한다 — `UnityEngine.Object`의 `Equals`는 파괴된 인스턴스와 `null`을 같다고 봐 "디스폰된 대상을 참조에서 지움" 델타가 통째로 사라지기 때문이다. 자기 참조·순환 참조는 정체성이라 와이어에 재귀를 만들지 않고, 참조를 쓰지 않는 기존 메시지는 바이트 단위로 불변이다. 문서: `Document/features/object-reference-serialization.md`. 검증: `ObjectReferenceSerializationTests` 7건(와이어 9B 계약·디스패치 해석·리플리케이션 델타·자기/순환·미등록/디스폰 · 카운터·기존 와이어 불변), 되돌림 프로브 1건(생성기 참조 분기를 제거하면 픽스처가 UNINET002로 컴파일되지 않는다), EditMode **476케이스 / 475통과 / 0실패 / 1건너뜀**, 2프로세스 PASS 8 / FAIL 0.
 - **원격 적용 시각 보정(`UniNetTime.CorrectRemoteApplyTime`, UNI-F04)** — 클라 `UniNetTime.Now` 의 편도 바이어스는 [ADR-0053](decisions/0053-서버-시간-동기화-계약-편도-바이어스-수용.md) 계약 그대로 두고, **원격(비권한·비소유) 개체의 상태 적용 시각**만 옵션으로 `now − RTT/2` 만큼 앞당긴다 — "지금 도착한 상태는 편도 지연 전에 생산됐다"를 보간 버퍼 시각에 반영한다. 새 표면 5종: `CorrectRemoteApplyTime`(bool, 기본 `false`), `MaxRemoteApplyCorrectionSeconds`(기본 `0.25` = 500 ms RTT, `0`/음수는 비활성), `RoundTripMilliseconds`(`Func<double>` ms — 기본값이 기존 ADR-0029 핑 EMA `UniNetEnvironment.Client.RoundTripTimeMs` 라 **새 계측 0**), `RemoteApplyCorrectionSeconds`(`clamp(RTT/2, 0, 상한)` — off·`-1` 미확인 센티널·음수·NaN·∞ → 0), `RemoteApplyTime(double now)`(off 면 입력 그대로, on 이면 `max(0, now − 보정)`). 배선은 `NetworkTransform.SnapshotTime()` 의 **도착 시각 축 한 줄**이고, F05 스탬프 축(서버 송신 시각 = 생산 시각)은 **보정하지 않는다**(이중 차감 방지) — 두 옵션 동시 on 이 안전하다. 권한·예측 소유자는 기존 `IsServer || IsOwner` 가드 뒤라 보정 타임라인에 구조적으로 들어가지 않는다(자기 상태를 과거로 밀어 진동하는 경로 없음). 와이어·직렬화·생성기·`UniNetEndpointOptions` 변경 0 이고, off 면 타이밍·바이트·공개 API 가 0.28.0 과 동일하다 — 신규 멤버는 추가 전용이다. 클램프 상한의 근거: 상한이 없으면 한 번 튄 RTT 샘플이 원격 상태를 0.5 s 이상 과거로 밀어낸다. 문서: `Document/features/remote-apply-time-correction.md`·[ADR-0053](decisions/0053-서버-시간-동기화-계약-편도-바이어스-수용.md) `## Phase B 구현`. 검증: `RemoteApplyTimeCorrectionTests` 10건(off 타이밍 불변·상한/최소 0 클램프·미확인 RTT·F05 축 미보정·권한/소유자 제외), 되돌림 프로브 1건(보정 줄을 빼면 on-렌더 테스트만 실패, `Expected 2.0 / But was 1.4`), EditMode **469케이스 / 468통과 / 0실패 / 1건너뜀**, 2프로세스 PASS 8 / FAIL 0.
+
+### Changed
+
+- **소스 생성기 0.3.2 → 0.3.3** — `ArgKind.NetworkBehaviour` 참조 타입 분기, 참조 필드의 UNINET002 면제, 참조 필드 델타 마스크의 `ReferenceEquals` 비교. 참조를 쓰지 않는 타입의 생성 코드는 텍스트·바이트 동일하다.
 
 ## 0.28.0
 

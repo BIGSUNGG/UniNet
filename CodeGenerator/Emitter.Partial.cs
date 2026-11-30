@@ -270,6 +270,10 @@ sb.AppendLine("        }");
                             sb.AppendLine($"            var __s{f.Index} = seen != null && seen.Length > {f.Index} ? seen[{f.Index}] : null;");
                             sb.AppendLine($"            if ({nullGuard} ? !object.Equals(o.{f.Name}, __s{f.Index}) : !{f.SerializerType}.Equals(o.{f.Name}, ({KeywordOrGlobal(f.Type)})__s{f.Index})) mask |= {1u << f.Index}u;");
                         }
+                        else if (f.IsNetworkBehaviourRef)
+                            // F06 — identity, not Unity value equality: ReferenceEquals forces a delta when a destroyed reference
+                            // is cleared to null (Unity's Equals reports those as equal, which would silently drop the clear).
+                            sb.AppendLine($"            if (!global::System.Object.ReferenceEquals(o.{f.Name}, seen != null && seen.Length > {f.Index} ? seen[{f.Index}] : null)) mask |= {1u << f.Index}u;");
                         else
                             sb.AppendLine($"            if (!object.Equals(o.{f.Name}, seen != null && seen.Length > {f.Index} ? seen[{f.Index}] : null)) mask |= {1u << f.Index}u;");
                     }
@@ -285,6 +289,8 @@ sb.AppendLine("        }");
                             sb.AppendLine($"                if ((mask & {1u << f.Index}u) != 0) __UniNetCollWrite_{f.Name}(ref w, o.{f.Name}, seen != null && seen.Length > {f.Index} ? seen[{f.Index}] : null);   // FastArray element delta (ADR-0020)");
                         else if (f.SerializerType != null)
                             sb.AppendLine($"                if ((mask & {1u << f.Index}u) != 0) {f.SerializerType}.Write(ref w, o.{f.Name});   // custom serializer — user wire format");
+                        else if (f.IsNetworkBehaviourRef)
+                            sb.AppendLine($"                if ((mask & {1u << f.Index}u) != 0) global::UniNet.Unity.UniNetReference.Write(ref w, o.{f.Name});   // F06 — reference identity (netId+subId)");
                         else if (f.IsMessage)
                             sb.AppendLine($"                if ((mask & {1u << f.Index}u) != 0) global::MessageProtocol.Serialize.MessageSerializer.SerializeToWriter(o.{f.Name}, ref w);");
                         else
@@ -308,6 +314,8 @@ sb.AppendLine("        }");
                             sb.AppendLine($"                if ((includeMask & {1u << f.Index}u) != 0) __UniNetCollWriteFull_{f.Name}(ref w, o.{f.Name});   // FastArray full state (ADR-0020)");
                         else if (f.SerializerType != null)
                             sb.AppendLine($"                if ((includeMask & {1u << f.Index}u) != 0) {f.SerializerType}.Write(ref w, o.{f.Name});   // custom serializer — user wire format");
+                        else if (f.IsNetworkBehaviourRef)
+                            sb.AppendLine($"                if ((includeMask & {1u << f.Index}u) != 0) global::UniNet.Unity.UniNetReference.Write(ref w, o.{f.Name});   // F06 — reference identity (netId+subId)");
                         else if (f.IsMessage)
                             sb.AppendLine($"                if ((includeMask & {1u << f.Index}u) != 0) global::MessageProtocol.Serialize.MessageSerializer.SerializeToWriter(o.{f.Name}, ref w);");
                         else
@@ -337,6 +345,11 @@ sb.AppendLine("        }");
                             if (f.SerializerType != null)
                             {
                                 sb.AppendLine($"                var __v = {f.SerializerType}.Read(ref reader);");
+                                sb.AppendLine($"                if (!o.IsServer) o.{f.Name} = __v;   // host keeps the server-authoritative original");
+                            }
+                            else if (f.IsNetworkBehaviourRef)
+                            {
+                                sb.AppendLine($"                var __v = global::UniNet.Unity.UniNetReference.Read<{t}>(ref reader);   // F06 — unresolved/dead identity → null + UnresolvedCount");
                                 sb.AppendLine($"                if (!o.IsServer) o.{f.Name} = __v;   // host keeps the server-authoritative original");
                             }
                             else if (f.IsMessage)

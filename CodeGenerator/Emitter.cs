@@ -24,6 +24,7 @@ namespace UniNet.CodeGenerator
                     case "UnityEngine.Vector4": return ArgKind.Vector4;
                     case "UnityEngine.Quaternion": return ArgKind.Quaternion;
                 }
+                if (IsNetworkBehaviourRef(named)) return ArgKind.NetworkBehaviour;   // F06 — object/component reference rides its NetId+SubId identity
                 if (named.OriginalDefinition.ToDisplayString() == "System.Collections.Generic.List<T>"
                     && named.TypeArguments.Length == 1)
                     return ArgElementSupported(named.TypeArguments[0]) ? ArgKind.List : ArgKind.Unsupported;
@@ -35,9 +36,18 @@ namespace UniNet.CodeGenerator
 
         /// <summary>GEN-004 — collection element rule: primitive/string/enum (underlying codec), [Message], or a Unity vector/quaternion. Nested collections are rejected.</summary>
         static bool ArgElementSupported(ITypeSymbol element)
-            => WriteCall(element) != null
-                || Parser.IsMessageType(element)
-                || ClassifyArg(element) is ArgKind.Vector2 or ArgKind.Vector3 or ArgKind.Vector4 or ArgKind.Quaternion;
+            => !IsNetworkBehaviourRef(element)   // F06 — references are scalar arguments/fields only; an element identity has no null-flag slot of its own
+                && (WriteCall(element) != null
+                    || Parser.IsMessageType(element)
+                    || ClassifyArg(element) is ArgKind.Vector2 or ArgKind.Vector3 or ArgKind.Vector4 or ArgKind.Quaternion);
+
+        /// <summary>F06 — a reference type whose base chain reaches <c>UniNet.Unity.NetworkBehaviour</c> (the concrete type or any derived component). Network identity lives on the base, so a derived field serializes identically.</summary>
+        internal static bool IsNetworkBehaviourRef(ITypeSymbol? type)
+        {
+            for (var t = type as INamedTypeSymbol; t != null; t = t.BaseType)
+                if (t.ToDisplayString() == "UniNet.Unity.NetworkBehaviour") return true;
+            return false;
+        }
 
         /// <summary>GEN-004 — element write statements: reference-type elements carry a null flag; [Message] rides MessageSerializer, vectors ride the float decomposition, everything else the scalar codec.</summary>
         static void ArgElementWrite(List<string> s, ITypeSymbol element, string e)

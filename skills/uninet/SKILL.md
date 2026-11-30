@@ -555,6 +555,28 @@ public sealed partial class Carryable : NetworkBehaviour
 
 Contracts: server-only mutation; `TrySetParent` returns `false` for `null`, self, or a **descendant** (so no cycle can enter the wire) and leaves state untouched; the link replicates as netId + slot plus the child's local pose as ordinary `[Replicated]` state (delta batching, baselines, catch-up and interest filtering all apply — no new wire message); a destroyed parent **component** detaches children with their world pose preserved, but Unity still destroys the GameObject hierarchy itself — call `ClearParent()` in your destroy path if children must survive (ADR-0061).
 
+**Object references (v0.29.0, F06)** — `[Replicated]` fields and RPC parameters accept `NetworkBehaviour` (and any derived component) directly. The wire carries only the **identity** — `netId` (8 bytes) + `SubId` (1 byte) — and the receiver resolves it in its live object table, so you no longer carry netIds around by hand.
+
+```csharp
+public sealed partial class Turret : NetworkBehaviour
+{
+    [Replicated] public NetworkBehaviour Target;        // any component; nullptr = no target
+
+    [ServerRpc] internal partial void RpcSetTarget(NetworkBehaviour target);
+    private void RpcSetTarget_Implementation(NetworkBehaviour target)
+    {
+        if (target == null) return;                      // unresolved references arrive as null
+        Target = target;
+    }
+}
+
+NetworkBehaviour hit = UniNetReference.Resolve(netId, subId);           // manual lookup
+if (!UniNetReference.TryGet<Health>(netId, subId, out var health)) { }   // typed lookup
+long misses = UniNetReference.UnresolvedCount;                            // diagnostics (process-wide)
+```
+
+Contracts: 9 bytes per non-null reference (8-byte `netId 0` sentinel for `null`, which is not counted as a miss); no new wire frame and no protocol bump (the same identity encoding spawning and `NetworkParent` use). Resolution looks in the client table, then the server table, and uses Unity's null overload — a destroyed (despawned) instance resolves to `null` **and increments `UnresolvedCount`**, never to a zombie reference. The reference must be registered on that peer before the message arrives: an unknown id, a despawned id, or a registered instance of the wrong component type all yield `null` + a counted miss (no retry). Reference **fields** diff with `ReferenceEquals` (Unity's `Equals` treats a destroyed object as equal to `null`, which would swallow the "target despawned, clear the reference" delta). Collections of references (`List<NetworkBehaviour>`) are still rejected — wrap them in a `[Message]` type. Self and cyclic references are safe: the wire holds identities, not graphs. See `Document/features/object-reference-serialization.md`.
+
 **Lag compensation (rewind)** — opt in per behaviour; the server records a 128-sample position history ring buffer.
 
 ```csharp
@@ -604,7 +626,7 @@ Checklist for a production dedicated server: set `ConnectionKey`, `MaxConnection
 - **Movement ownership epoch (0.5.0)** — the epoch bumps only on tenure→tenure changes (previous observed owner nonzero and different); adoption from unowned is a silent baseline, and the rule is timing-independent (a dynamic spawn whose owning connection attaches after the first Update does not bump). A same-frame A→B→A flip (two `SetOwner` calls in one frame on the same object) is observed as no change, so the restarted stream is adopted only after it climbs past the old tenure's last sequence (bounded, self-healing — seconds at 60 Hz). Spread transfers across frames if a game needs instant flip-flops. Also: right after gaining ownership, a client's inputs carry a stale (or absent) epoch until the OwnerOnly epoch delta reaches it (~1 replication tick for a continuing owner; up to the ~0.25 s quiescence resend for a first-time adoptee) and are rejected in that window (`MoveEpochMismatches` includes them).
 
 - No transform/hierarchy parenting sync for dynamic objects — spawn flat objects and parent on each client yourself.
-- No nested collection RPC parameters — one-dimensional `T[]`/`List<T>` with a supported element type is accepted directly (≤65,535 elements); wrap inner collections in a `[Message]` type.
+- No nested collection RPC parameters — one-dimensional `T[]`/`List<T>` with a supported element type is accepted directly (≤65,535 elements); wrap inner collections in a `[Message]` type. Collections **of `NetworkBehaviour` references** are also unsupported (a single reference field/parameter is fine, v0.29.0).
 - 32 `[Replicated]` fields per `NetworkBehaviour` type (mask width); 255 `NetworkBehaviour`s per object (SubId width).
 - OwnerOnly fields with no owner can lose intermediate changes to the next owner (single server snapshot).
 - First one-way RPC right after connect may be lost (pre-welcome race) — send after the connection is confirmed.

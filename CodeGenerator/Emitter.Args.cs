@@ -106,6 +106,9 @@ namespace UniNet.CodeGenerator
                     s.Add($"w.WriteSingle({name}.z);");
                     s.Add($"w.WriteSingle({name}.w);");
                     return s;
+                case ArgKind.NetworkBehaviour:
+                    s.Add($"global::UniNet.Unity.UniNetReference.Write(ref w, {name});");
+                    return s;
                 case ArgKind.Array:
                 case ArgKind.List:
                 {
@@ -140,6 +143,9 @@ namespace UniNet.CodeGenerator
             {
                 case ArgKind.Scalar:
                     s.Add("var " + name + " = " + ReadValue(type, "r") + ";");
+                    return s;
+                case ArgKind.NetworkBehaviour:
+                    s.Add($"var {name} = global::UniNet.Unity.UniNetReference.Read<{KeywordOrGlobal(type)}>(ref r);");
                     return s;
                 case ArgKind.Vector2:
                     s.Add($"var {name} = new global::UnityEngine.Vector2(r.ReadSingle(), r.ReadSingle());");
