@@ -156,16 +156,16 @@ namespace UniNet.Unity
         }
 
         /// <summary>
-        /// F07 — a pooled reuse skips Awake (it runs once per instance), so everything Awake seeded and every per-life cache
-        /// is rebuilt here: the delivery policy, the replicated pose seed from the (already repositioned) transform, the ack
-        /// envelope (the only Message-typed field — the generator reset set it to null, which the wire writer rejects), the
-        /// prediction/ownership stream state and all interpolation buffers. Without this, a reused instance would render the
-        /// previous life's samples and replicate the previous life's position.
+        /// F07 — a pooled reuse skips Awake (it runs once per instance), so every per-life cache is rebuilt here: the
+        /// replicated pose seed from the (already repositioned) transform, the ack envelope (the only Message-typed field
+        /// — the generator reset set it to null, which the wire writer rejects), the prediction/ownership stream state and
+        /// all interpolation buffers. Without this, a reused instance would render the previous life's samples and
+        /// replicate the previous life's position. Replication policy is NOT re-applied here: ResetForPoolReuse already
+        /// restored the first-spawn baseline, and re-asserting Awake's Unreliable default would drop a policy the game set
+        /// in the first life's configure callback (review F3).
         /// </summary>
         protected override void OnNetworkPoolReset()
         {
-            NetworkReplicationDelivery = Delivery.Unreliable;   // the Awake policy for this component, re-applied after the generator reset
-
             var p = transform.position;
             _px = p.x; _py = p.y; _pz = p.z;
             _predX = p.x; _predY = p.y; _predZ = p.z;

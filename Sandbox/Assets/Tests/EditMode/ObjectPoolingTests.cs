@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using UniNet.Core;
 using UniNet.Core.Hosting;
 using UniNet.Unity;
 using UnityEngine;
@@ -11,7 +12,9 @@ namespace UniNet.Tests
     /// UNI-F07 — 오브젝트 풀링. 검증 축: (1) 풀 재사용이 이전 생애의 복제 값·컬렉션·참조·내부 캐시를 누수하지 않는다,
     /// (2) 프리팹별 풀 상한을 넘으면 파괴된다, (3) 씬 전환 정리가 풀을 비운다, (4) OnNetworkSpawn/OnNetworkDespawn
     /// 호출 규약이 풀 사용 여부와 무관하게 동일하다, (5) 기본값(off)에서는 동작·스폰 바이트가 불변이다,
-    /// (6) 서버 스폰 콜백이 스폰 기준선 직전에 실행되어 콜백이 세팅한 값이 기준선에 실린다.
+    /// (6) 서버 스폰 콜백이 스폰 기준선 직전에 실행되어 콜백이 세팅한 값이 기준선에 실린다,
+    /// (7) 호스트(서버+로컬 클라) 디스폰이 인스턴스를 두 번 보관하지 않아 두 netId 가 한 GameObject 를 공유하지 않는다,
+    /// (8) 재사용이 컴포넌트 Awake 기본값으로 첫 스폰 정책을 덮지 않는다.
     /// </summary>
     public sealed class ObjectPoolingTests
     {
@@ -276,6 +279,80 @@ namespace UniNet.Tests
             UniNetManager.NetworkDestroy(instance);
             Assert.AreEqual(1, srvProbe.DespawnCalls, "서버 — OnNetworkDespawn 1회");
             Assert.IsTrue(ch.Destroys.Contains(netId), "파괴 메시지 전송");
+        }
+
+        [Test]
+        public void 호스트_경로는_디스폰한_인스턴스를_풀에_두_번_보관하지_않는다()
+        {
+            NetworkObjectPool.Enabled = true;
+            CreatePrefab(ProbePrefabId);
+            var (server, ch) = StartServer();
+            UniNetEnvironment.SetServer(server);   // 호스트 — 서버와 로컬 클라가 한 프로세스에 있다
+            var client = new NetworkClient();
+            UniNetEnvironment.SetClient(client);
+            var prefab = UniNetPrefabTable.Lookup(ProbePrefabId);
+
+            var instance1 = UniNetManager.NetworkInstantiate(prefab, Vector3.zero, Quaternion.identity);
+            Assert.IsNotNull(instance1, "호스트 1번째 스폰");
+            _created.Add(instance1);
+            ulong netId1 = instance1.GetComponent<PoolProbe>().NetId;
+            ApplySpawn(ch, 0);
+            Assert.AreSame(instance1.GetComponent<PoolProbe>(), client.Get(netId1)[0], "호스트 — 서버 원본이 클라 등록으로 재사용된다");
+
+            // 디스폰 — 서버 경로가 먼저 인스턴스를 풀에 반환하고, 호스트 로컬 클라가 같은 디스폰을 다시 적용한다.
+            UniNetManager.NetworkDestroy(instance1);
+            UniNetSpawn.Remove(netId1);
+            Assert.IsNull(client.Get(netId1), "호스트 클라 등록 해제");
+            Assert.AreEqual(1, NetworkObjectPool.Count(ProbePrefabId), "한 인스턴스는 한 번만 보관된다");
+
+            var instance2 = UniNetManager.NetworkInstantiate(prefab, Vector3.zero, Quaternion.identity);
+            Assert.IsNotNull(instance2, "호스트 재스폰");
+            _created.Add(instance2);
+            ulong netId2 = instance2.GetComponent<PoolProbe>().NetId;
+            ApplySpawn(ch, 1);
+            Assert.AreNotEqual(netId1, netId2, "재스폰 — 새 netId");
+            Assert.AreSame(instance1, instance2, "풀에서 같은 인스턴스 재사용");
+            Assert.AreEqual(0, NetworkObjectPool.Count(ProbePrefabId), "재사용 — 풀 엔트리 0");
+
+            // 2번째가 살아있는 동안의 3번째 스폰: 중복 보관됐다면 풀이 같은 GameObject 를 다시 대여해 두 netId 가 한 인스턴스를 공유한다.
+            var instance3 = UniNetManager.NetworkInstantiate(prefab, Vector3.zero, Quaternion.identity);
+            Assert.IsNotNull(instance3, "호스트 3번째 스폰");
+            _created.Add(instance3);
+            ulong netId3 = instance3.GetComponent<PoolProbe>().NetId;
+            ApplySpawn(ch, 2);
+            Assert.AreNotSame(instance2, instance3, "살아있는 인스턴스는 다시 대여되지 않는다");
+            Assert.AreNotSame(client.Get(netId2)[0], client.Get(netId3)[0], "두 netId 가 한 GameObject 를 공유하지 않는다");
+        }
+
+        [Test]
+        public void 풀_재사용은_첫_스폰에_정한_정책_기준선을_덮지_않는다()
+        {
+            NetworkObjectPool.Enabled = true;
+            var template = Track(new GameObject("f07-policy-prefab"));
+            template.AddComponent<NetworkSpawnable>().Stamp(ProbePrefabId);
+            template.AddComponent<PoolProbe>();
+            template.AddComponent<NetworkTransform>();   // Awake 에서 Unreliable 을 기본값으로 박는 컴포넌트
+            UniNetPrefabTable.RegisterForTest(ProbePrefabId, template);
+
+            var (server, _) = StartServer();
+            UniNetEnvironment.SetServer(server);
+            var prefab = UniNetPrefabTable.Lookup(ProbePrefabId);
+
+            var first = UniNetManager.NetworkInstantiate(prefab, Vector3.zero, Quaternion.identity,
+                go => go.GetComponent<NetworkTransform>().NetworkReplicationDelivery = Delivery.ReliableOrdered);
+            Assert.IsNotNull(first, "1번째 스폰");
+            _created.Add(first);
+            Assert.AreEqual(Delivery.ReliableOrdered, first.GetComponent<NetworkTransform>().NetworkReplicationDelivery,
+                "1번째 생애 — configure 가 세운 정책");
+
+            UniNetManager.NetworkDestroy(first);
+
+            var second = UniNetManager.NetworkInstantiate(prefab, Vector3.zero, Quaternion.identity);
+            Assert.IsNotNull(second, "2번째 스폰");
+            _created.Add(second);
+            Assert.AreSame(first, second, "풀 재사용");
+            Assert.AreEqual(Delivery.ReliableOrdered, second.GetComponent<NetworkTransform>().NetworkReplicationDelivery,
+                "재사용 — 첫 스폰 정책으로 복원되고 Awake 기본값이 덮지 않는다");
         }
 
         /// <summary>스폰 메시지 인자 기록 — 실제 클라 적용 경로로 재생한다.</summary>

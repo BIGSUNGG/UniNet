@@ -72,11 +72,16 @@ namespace UniNet.Unity
         /// <summary>
         /// Returns a despawned instance to the pool (deactivated, parented under the hidden root).
         /// Returns false when pooling is off, the prefab is unknown, or the cap is reached — the caller destroys it.
+        /// Idempotent: an instance the pool already retains is not stored again (it is the pool's, not the caller's).
         /// </summary>
         internal static bool Release(ulong prefabId, GameObject instance)
         {
             if (!Enabled || prefabId == 0 || instance == null) return false;
             if (_capacityPerPrefab == 0) return false;
+            // A retained instance already sits under the hidden root. Releasing it twice would push two entries for one
+            // GameObject, and two Acquires would then hand that instance to two netIds at once (the host mirror repeats
+            // what the server path already did). Report it as released — the pool owns it, so the caller must not destroy it.
+            if (_root != null && instance.transform.parent == _root) return true;
 
             if (!Pools.TryGetValue(prefabId, out var stack))
             {

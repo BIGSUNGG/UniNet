@@ -155,7 +155,10 @@ namespace UniNet.Unity
                             nb0.NotifyNetworkDespawn();
             }
             client.Unregister(netId);
-            if (comps != null && comps.Length > 0 && comps[0] is NetworkBehaviour nb && nb != null)   // host: the server side already destroyed locally — skip the destroy, just unregister
+            // F1 — release only a client-owned mirror. On a host the registration IS the server original and the server
+            // path (NetworkDestroy / departure cleanup) already released or destroyed it; releasing again would pool one
+            // GameObject twice, and the next spawns would put two netIds on a shared instance.
+            if (comps != null && comps.Length > 0 && comps[0] is NetworkBehaviour nb && nb != null && !nb.IsServer)
             {
                 var prefabId = nb.GetComponent<NetworkSpawnable>()?.PrefabId ?? 0UL;
                 if (!NetworkObjectPool.Release(prefabId, nb.gameObject)) DestroyObject(nb.gameObject);
