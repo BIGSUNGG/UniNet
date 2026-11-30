@@ -143,6 +143,7 @@ namespace UniNet.Core.Hosting
                             _viewerPositions.Remove(conn.ConnId);   // P3/P4 cleanup — same main thread as the tick
                             _visible.Remove(conn.ConnId);
                             _everVisible.Remove(conn.ConnId);   // prevents HashSets lingering across reconnects (connIds are monotonically increasing)
+                            _hidden.Remove(conn.ConnId);   // F02b — reconnect starts with no hidden set (connIds are unique)
                             _gridRelevant.Remove(conn.ConnId);   // clears the P4 grid sets too
                             InvalidateDeferredRecipient(null, conn.ConnId);
                             try

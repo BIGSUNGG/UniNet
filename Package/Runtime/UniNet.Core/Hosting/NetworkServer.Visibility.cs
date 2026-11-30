@@ -179,12 +179,20 @@ namespace UniNet.Core.Hosting
                     else _relevanceOverflowScratch[i / 64 - 1] |= 1ul << (i % 64);
                     cell.EverSeen ??= GetEverVisibleSet(conn.ConnId);
                     bool everNew = cell.EverSeen.Add(netId);
-                    if (cell.Seen.Add(netId) && (!everNew || entry.IsDynamic))
-                        SendVisibilityState(conn, netId, entry);   // re-entry baseline restore · dynamic object creation
+                    if (cell.Seen.Add(netId))
+                    {
+                        ShowHidden(conn, netId);   // F02b — re-entry: clear the hide BEFORE the baseline (same reliable-ordered lane)
+                        if (!everNew || entry.IsDynamic)
+                            SendVisibilityState(conn, netId, entry);   // re-entry baseline restore · dynamic object creation
+                    }
                 }
                 else
                 {
-                    if (cell.Seen.Remove(netId)) InvalidateDeferredRecipient(netId, conn.ConnId);   // prune even while budget-starved; peers keep their queued changes
+                    if (cell.Seen.Remove(netId))
+                    {
+                        InvalidateDeferredRecipient(netId, conn.ConnId);   // prune even while budget-starved; peers keep their queued changes
+                        HideOnExit(conn, netId, entry);   // F02b — optional hide signal (owner-exempt, sent once)
+                    }
                 }
             }
             return anyRelevant;
@@ -202,6 +210,35 @@ namespace UniNet.Core.Hosting
             if (!_everVisible.TryGetValue(connId, out var set))
                 _everVisible[connId] = set = new HashSet<ulong>();
             return set;
+        }
+
+        // F02b — netIds hidden on a connection under InterestExitPolicy.Hide. A separate set (not _visible) because a
+        // hidden object is still spawned client-side: its spawn bookkeeping is gone, but the instance stays. Used only
+        // to send the hide/show transition exactly once and to know whether a re-entry needs a show signal.
+        private readonly Dictionary<long, HashSet<ulong>> _hidden = new();
+
+        private void HideOnExit(ServerConnection conn, ulong netId, ServerObjectEntry entry)
+        {
+            if (InterestFilter?.ExitPolicy != InterestExitPolicy.Hide) return;
+            if (entry.OwnerConnId == conn.ConnId) return;   // ownership exception — the owner always keeps its own object visible
+            if (!_hidden.TryGetValue(conn.ConnId, out var set))
+                _hidden[conn.ConnId] = set = new HashSet<ulong>();
+            if (set.Add(netId))
+                conn.Channel.SendVisibility(netId, false);
+        }
+
+        private void ShowHidden(ServerConnection conn, ulong netId)
+        {
+            if (!_hidden.TryGetValue(conn.ConnId, out var set) || !set.Remove(netId)) return;
+            conn.Channel.SendVisibility(netId, true);
+        }
+
+        /// <summary>F02b — reveals an object to the connection that just became its owner (ownership exception), so a
+        /// hidden instance cannot stay invisible to the client that now controls it.</summary>
+        private void ShowHiddenToOwner(ServerConnection conn, ulong netId)
+        {
+            if (conn.ConnId != GetOwnerNoLock(netId)) return;
+            ShowHidden(conn, netId);
         }
     }
 }

@@ -68,6 +68,7 @@ namespace UniNet.Core.Hosting
             foreach (var conn in SnapshotConnections())   // all connections — same propagation as ReassignOwnership (clients without the object ignore the notice harmlessly)
                 if (!conn.Disconnected && conn.VersionApproved && !conn.AwaitingSceneReady)   // CON-001 — undeclared connections receive the notice at approval instead; SCN-002 — scene-held at ready report
                 {
+                    if (conn.ConnId == ownerConnId) ShowHiddenToOwner(conn, netId);   // F02b — a hidden instance must not stay invisible to its new controller
                     conn.Channel.SendOwnerUpdate(netId, ownerConnId);
                     // OWN-002 — the notice alone leaves conditional fields stale: the new owner has only ever received
                     // the Others view (no OwnerOnly/InitialOnly values) and the previous owner never received SkipOwner
@@ -126,6 +127,7 @@ namespace UniNet.Core.Hosting
                     // whose own catch-up immediately follows — that catch-up already carries its owner-view baseline.
                     if (conn.ConnId == owner)
                     {
+                        ShowHiddenToOwner(conn, netId);   // F02b — ownership exception applies to adoption too
                         if (conn.ConnId != immediateCatchupConnId)
                             SendOwnershipBaseline(conn, netId, entry, isOwner: true);
                     }

@@ -34,6 +34,7 @@ namespace UniNet.Tests
         internal readonly List<UniNet.Core.UniNetDisconnectReason> DisconnectNotices = new();
         internal readonly List<string> LoadScenes = new();
         internal readonly List<UniNet.Core.Hosting.SceneLoadMode> LoadSceneModes = new();   // ADR-0057 — mode per recorded SendLoadScene
+        internal readonly List<(ulong netId, bool visible)> Visibilities = new();   // F02b — hide/show signals (wire 16)
 
         public void Clear()
         {
@@ -48,6 +49,7 @@ namespace UniNet.Tests
             DisconnectNotices.Clear();
             LoadScenes.Clear();
             LoadSceneModes.Clear();
+            Visibilities.Clear();
             RpcSends.Clear();
         }
 
@@ -99,6 +101,11 @@ namespace UniNet.Tests
         {
             Destroys.Add(netId);
             Order.Add($"destroy:{netId}");
+        }
+        public void SendVisibility(ulong netId, bool visible)   // F02b — wire 16
+        {
+            Visibilities.Add((netId, visible));
+            Order.Add($"visibility:{netId}:{visible}");
         }
         public void SendTimeSync(double serverTime) => TimeSyncs.Add(serverTime);
         public System.Threading.Tasks.Task SendDisconnectNoticeAsync(UniNet.Core.UniNetDisconnectReason reason)

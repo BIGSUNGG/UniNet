@@ -1,6 +1,21 @@
 namespace UniNet.Core.Hosting
 {
     /// <summary>
+    /// F02b — what happens to an already-spawned object when a connection leaves its interest area.
+    /// <see cref="Keep"/> is the pre-F02b behavior: the client keeps the instance at its last received state.
+    /// <see cref="Hide"/> additionally sends that connection a hide signal (wire 16), so the client can stop
+    /// rendering the frozen instance until the object re-enters interest (show + relevance baseline).
+    /// </summary>
+    public enum InterestExitPolicy
+    {
+        /// <summary>Keep the frozen instance visible on the client (default — no extra wire traffic).</summary>
+        Keep = 0,
+
+        /// <summary>Hide the frozen instance on that client only; show it again on re-entry.</summary>
+        Hide = 1,
+    }
+
+    /// <summary>
     /// F01 — RPC interest filter tuning. State replication already culls by interest (cull distance + spatial grid);
     /// server-originated game RPCs (ClientRpc/Multicast) were sent to every eligible connection. Turning this on
     /// gates those sends by the same idea: a connection receives a game RPC only when its player object sits within
@@ -13,8 +28,25 @@ namespace UniNet.Core.Hosting
     /// </summary>
     public sealed class InterestFilterOptions
     {
+        private InterestExitPolicy _exitPolicy = InterestExitPolicy.Keep;
+
         /// <summary>Whether the RPC interest filter is applied. Default false (legacy: every eligible connection).</summary>
         public bool Enabled { get; set; }
+
+        /// <summary>
+        /// F02b — exit behavior for an object that leaves this connection's replication interest (distance cull or
+        /// <c>IUniNetReplicationPolicy.IsNetworkRelevant</c>). <see cref="InterestExitPolicy.Keep"/> (default) keeps the
+        /// client instance visible at its last state and sends nothing extra. <see cref="InterestExitPolicy.Hide"/> sends a
+        /// hide signal (wire 16) to that connection only, so the client stops rendering the frozen instance; re-entry
+        /// restores it (show + the existing relevance baseline). The connection's OWN object is never hidden (ownership
+        /// exception) — even when it moves outside the interest area. Undefined enum values are treated as
+        /// <see cref="InterestExitPolicy.Keep"/>.
+        /// </summary>
+        public InterestExitPolicy ExitPolicy
+        {
+            get => _exitPolicy;
+            set => _exitPolicy = value == InterestExitPolicy.Hide ? InterestExitPolicy.Hide : InterestExitPolicy.Keep;
+        }
 
         /// <summary>Interest cell edge in world units (XZ plane) — the same XZ bias the visibility grid uses. Default 64.</summary>
         public float CellSize { get; set; } = 64f;

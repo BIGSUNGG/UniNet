@@ -1,3 +1,15 @@
+## 0.31.0
+
+**관심 이탈 정책 — 옵트인 `Hide`, 기본 `Keep`(무변경) · 와이어 16 추가 전용 (UNI-F02b).**
+
+### Added
+
+- **관심 이탈 정책(UNI-F02b)** — 관심 밖으로 나간 오브젝트의 클라이언트 인스턴스를 서버가 어떻게 다룰지 정하는 옵션. 공개 표면: `InterestExitPolicy { Keep, Hide }`·`InterestFilterOptions.ExitPolicy`(기본 `Keep`, 정의되지 않은 값은 `Keep` 으로 정규화). `Keep` 은 0.30.0 과 완전히 동일하다 — 숨김 신호를 보내지 않고, 와이어 16 을 쓰지 않으며, 클라이언트는 마지막 상태를 유지한다. `Hide` 는 이탈한 연결에만 와이어 16 `[netId:u64][visible=false]` 를 ReliableOrdered 로 1회 보내고, 재진입 시 `visible=true` 를 기존 스폰 기준선보다 먼저 보내 복구한다 — 파괴/재스폰이 아니며 클라이언트는 `Renderer`(비활성 자식 포함)만 끄므로 재진입 기준선이 기존 인스턴스에 그대로 적용된다. 소유 연결의 오브젝트는 이탈해도 숨기지 않고(소유권 예외), 소유권이 숨겨진 연결로 넘어오면 즉시 show 한다. 연결 해제·오브젝트 파괴 시 `_hidden` 장부를 정리한다. `IUniNetSystemChannel.SendVisibility` 기본 no-op + `SystemChannelDecorator`/`ProfiledSystemChannel` 전달·9바이트(System) 계상. 문서: `Document/features/rpc-interest-filter.md`·`README.md`·`skills/uninet/SKILL.md`. 검증: `InterestExitPolicyTests` 4건(기본 Keep 불변·Hide 1회 후 미전송·재진입 show→기준선→델타 복구·소유권 예외).
+
+### Changed
+
+- **패키지 0.30.0 → 0.31.0** — F02b 추가 전용 표면. `Keep`(기본)이면 기존 송신 경로·바이트·생성 코드 산출물이 0.30.0 과 동일하고, `Hide` 는 와이어 16 만 추가로 쓴다.
+
 ## 0.30.0
 
 **히트박스 포즈 리와인드 — 옵트인, 기본 OFF·서버 로컬 (UNI-F03) · 이동 입력 정지 압축 — 옵트인, 기본 OFF·와이어 추가 전용 (UNI-F10).**

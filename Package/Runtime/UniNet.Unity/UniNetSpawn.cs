@@ -1,4 +1,6 @@
 using UniNet.Core.Hosting;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace UniNet.Unity
@@ -138,6 +140,43 @@ namespace UniNet.Unity
             }
         }
 
+        // F02b — hidden object → renderers disabled by its Hide signal. Keyed by the instance so a destroyed object's entry
+        // is collected with it (no netId-keyed leak across scene unloads); the object stays spawned and registered.
+        private static readonly ConditionalWeakTable<NetworkBehaviour, Renderer[]> HiddenRenderers = new();
+
+        /// <summary>
+        /// F02b — applies an interest hide/show signal to an already-spawned client instance (main thread). Hide only
+        /// disables rendering: the instance, its registration and its components stay alive at the last received state,
+        /// and no further replication arrives until the server sends the re-entry baseline. Generated code only.
+        /// </summary>
+        public static void ApplyVisibility(ulong netId, bool visible)
+        {
+            var client = UniNetEnvironment.Client;
+            if (client == null) return;
+            var comps = client.Get(netId);
+            if (comps == null || comps.Length == 0 || comps[0] is not NetworkBehaviour primary || primary == null) return;
+
+            if (!visible)
+            {
+                if (HiddenRenderers.TryGetValue(primary, out _)) return;   // hide is idempotent — keep the original renderer list
+                var renderers = primary.GetComponentsInChildren<Renderer>(true);
+                var hidden = new List<Renderer>(renderers.Length);
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    if (renderers[i] == null) continue;
+                    renderers[i].enabled = false;
+                    hidden.Add(renderers[i]);
+                }
+                HiddenRenderers.Add(primary, hidden.ToArray());
+                return;
+            }
+
+            if (!HiddenRenderers.TryGetValue(primary, out var disabled)) return;   // show without a prior hide is a no-op
+            HiddenRenderers.Remove(primary);
+            for (int i = 0; i < disabled.Length; i++)
+                if (disabled[i] != null) disabled[i].enabled = true;
+        }
+
         /// <summary>Applies a destroy message from the server — unregisters and destroys locally (main thread). No-op if the object is already gone. Generated code only.</summary>
         public static void Remove(ulong netId)
         {
@@ -145,6 +184,8 @@ namespace UniNet.Unity
             if (client == null) return;
 
             var comps = client.Get(netId);
+            if (comps != null && comps.Length > 0 && comps[0] is NetworkBehaviour hiddenPrimary)
+                HiddenRenderers.Remove(hiddenPrimary);   // F02b — no stale renderer list across a pooled reuse
             if (comps != null && comps.Length > 0 && comps[0] is NetworkBehaviour primary && primary != null)
             {
                 // F07 — despawn callback while the registration is still intact (NetId/ownership valid), then teardown.

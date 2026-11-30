@@ -78,6 +78,7 @@ namespace UniNet.Core.Hosting
             // Also guarantees a fresh baseline on scene-reload re-registration (first evaluation silently seeds). Same main thread as P3 state.
             foreach (var set in _visible.Values) set.Remove(netId);
             foreach (var set in _everVisible.Values) set.Remove(netId);
+            foreach (var set in _hidden.Values) set.Remove(netId);   // F02b — a destroyed object cannot be shown again
 
             foreach (var conn in SnapshotConnections())
             {

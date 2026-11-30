@@ -39,6 +39,14 @@ public interface IUniNetSystemChannel
     /// <summary>Sends a dynamic object destruction (the whole object).</summary>
     void SendDestroy(ulong netId);
 
+    /// <summary>
+    /// F02b — tells THIS connection to hide or show an already-spawned object (wire 16). The object is neither
+    /// despawned nor re-spawned: <paramref name="visible"/> = false freezes rendering at the last applied state,
+    /// and re-entry restores it with the usual relevance baseline. Default no-op: the generated server hub
+    /// implements the wire send; test channels inherit the default.
+    /// </summary>
+    void SendVisibility(ulong netId, bool visible) { }
+
     /// <summary>P4 time sync — sends the authoritative server time (UniNetTime domain, seconds) to clients (periodic broadcast).</summary>
     void SendTimeSync(double serverTime);
 

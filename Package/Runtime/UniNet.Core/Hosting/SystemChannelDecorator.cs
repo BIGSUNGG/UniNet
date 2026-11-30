@@ -35,6 +35,8 @@ namespace UniNet.Core.Hosting
 
         public virtual void SendDestroy(ulong netId) => Inner.SendDestroy(netId);
 
+        public virtual void SendVisibility(ulong netId, bool visible) => Inner.SendVisibility(netId, visible);   // F02b — system control, never gated
+
         public virtual void SendTimeSync(double serverTime) => Inner.SendTimeSync(serverTime);
 
         public virtual System.Threading.Tasks.Task SendDisconnectNoticeAsync(UniNetDisconnectReason reason)

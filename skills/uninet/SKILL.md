@@ -398,6 +398,7 @@ UniNetManager.InterestFilter.Enabled = true;      // default false
 UniNetManager.InterestFilter.CellSize = 64f;      // XZ grid cell used for "interest"
 UniNetManager.InterestFilter.MaxCellsPerObject = 9;   // 9 => 3x3 cells => radius 1 (1 => own cell, 25 => 5x5)
 UniNetManager.InterestFilter.IncludeUnspawnedObservers = false;
+UniNetManager.InterestFilter.ExitPolicy = InterestExitPolicy.Keep;   // F02b: Hide = hide the frozen instance on exit (default Keep sends nothing)
 await UniNetManager.ServerAsync(7777);
 Debug.Log(UniNetEnvironment.Server.BroadcastSkippedCount);   // diagnostic counter
 
@@ -412,6 +413,7 @@ var snapshot = UniNet.Core.Hosting.NetworkProfiling.GetSnapshot();     // alloca
 What to know before you turn them on:
 
 - **The interest filter also gates targeted sends.** `ClientRpc`/`Multicast` and `To(connId)`/`ToOwner()` reach the transport through the same `conn.Channel.UniNetSend` call, and the runtime cannot tell them apart. Enable the filter **together with** server-side interest culling (`SetVisibilityGrid`/`NetworkCullDistance`); enabling it alone can drop targeted RPCs to objects a client still has spawned. A DRPC receiver-filter API will lift this limit later (the seam is `NetworkServer.ReceiverFilter` — implement `IReceiverFilterAdapter` to replace the built-in verdict, `null` restores it).
+- **Exit policy (v0.31.0)** — when an object leaves a connection's interest, the client keeps a frozen instance by default (`Keep`). Setting `ExitPolicy = InterestExitPolicy.Hide` sends a per-connection hide (wire 16, reliable-ordered, once) so renderers turn off instead of freezing visibly on screen, and shows it again right before the re-entry baseline; the owner's own objects are never hidden. Hiding affects rendering only — targeted RPCs still reach the instance.
 - **Filter verdict is fail-open.** Missing observation point, object without a spawn transform, or a non-positive `CellSize` all mean *send*. It only culls when it can prove the connection has no interest. A throwing adapter drops that one send, increments `BroadcastSkippedCount`, and logs throttled — the frame keeps running.
 - **Profiler bytes are UniNet payload bytes**, the same contract as `UniNetTrafficCounters` (ADR-0029): no UDP/RUDP framing, no ACKs, no DTLS. Received traffic is the existing counter delta (never double-counted); control messages (welcome, scene load, resume result, disconnect notice) are not measured.
 - **Skipped sends are not counted as sent.** The profiler wraps the channel *inside* the filter, so with both on the numbers describe traffic that actually left.
