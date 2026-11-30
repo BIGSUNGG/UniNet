@@ -250,25 +250,31 @@ namespace UniNet.Core.Hosting
                     Enqueue(seq, input);
                     _holdSteps = 0;
                     // Compression-on streams start with a count-1 message on the legacy layout; track hold steps from it,
-                    // otherwise the first heartbeat would reconstruct steps the server already hold-simulated. Off stays
-                    // false, so TickServer never touches _holdSteps in the default configuration.
-                    _holdTracking = UniNetMoveInputCompression.Options.Enabled;
+                    // otherwise the first heartbeat would reconstruct steps the server already hold-simulated. Off — or
+                    // MOV-003 expiry on (the compressed path is never taken) — stays false, so TickServer never touches
+                    // _holdSteps there (F10 N-4).
+                    _holdTracking = UniNetMoveInputCompression.Options.Enabled && _inputExpirySteps == 0;
                 }
                 else
                 {
                     int owed = holdCount - _holdSteps;
-                    if (owed <= 0)
+                    if (owed <= 0 && holdCount > 1)
                     {
-                        // The server already simulated these steps with hold-last; adopt the value for the next tick
-                        // and acknowledge the sequence the client has reached (the queue is empty in this branch).
+                        // A heartbeat whose steps this server already simulated with hold-last (the queue is empty in this
+                        // branch): adopt the value for the next tick and acknowledge the sequence the client has reached.
+                        // Only a multi-step count may take this path — see below.
                         _input = input;
                         LastAdoptedSeq = seq;
                     }
                     else
                     {
-                        // Reconstruct the skipped sequence numbers — the first `_holdSteps` were already simulated, the
-                        // rest are enqueued one per future tick. Never reconstruct before seq 1 (malformed/hostile count).
-                        uint maxOwed = (uint)Math.Min((long)owed, (long)seq);
+                        // Reconstruct the skipped sequence numbers, one per future tick. A count-1 message with no owed
+                        // budget still contributes exactly one step: two changed inputs can arrive between two server
+                        // ticks, and the second one must not overwrite the first (determinism contract — the compressed
+                        // stream must simulate the same inputs as the uncompressed one). Never reconstruct before seq 1
+                        // (malformed/hostile count).
+                        int steps = owed > 0 ? owed : 1;
+                        uint maxOwed = (uint)Math.Min((long)steps, (long)seq);
                         uint first = seq - maxOwed + 1;
                         uint afterSeen = _lastSeenSeq + 1;   // _lastSeenSeq < seq here, so no overflow
                         if (first < afterSeen) first = afterSeen;   // never re-simulate an already-seen sequence

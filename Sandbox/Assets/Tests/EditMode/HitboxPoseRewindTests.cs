@@ -22,6 +22,8 @@ namespace UniNet.Tests
         private double _prevInterval;
         private int _prevMaxObjects;
         private double _prevMaxRewind;
+        private System.Func<double> _prevLocalClock;
+        private double _clock;
 
         [SetUp]
         public void CaptureOptions()
@@ -32,11 +34,15 @@ namespace UniNet.Tests
             _prevInterval = UniNetHitboxHistory.Options.SampleIntervalSeconds;
             _prevMaxObjects = UniNetHitboxHistory.Options.MaxObjects;
             _prevMaxRewind = UniNetHitboxHistory.Options.MaxRewindSeconds;
+            _prevLocalClock = UniNetTime.LocalClock;
+            UniNetTime.Reset();
         }
 
         [TearDown]
         public void Restore()
         {
+            UniNetTime.LocalClock = _prevLocalClock;
+            UniNetTime.Reset();
             UniNetEnvironment.SetServer(_previousServer);
             UniNetHitboxHistory.Options.Enabled = _prevEnabled;
             UniNetHitboxHistory.Options.Depth = _prevDepth;
@@ -63,6 +69,13 @@ namespace UniNet.Tests
             UniNetEnvironment.SetServer(server);
             typeof(NetworkBehaviour).GetMethod("MarkServerRegistered", BindingFlags.NonPublic | BindingFlags.Instance)
                 .Invoke(nb, null);
+        }
+
+        /// <summary>Server-domain clock the fixture drives deterministically (UniNetTime.Now follows it).</summary>
+        private void UseClock(double now)
+        {
+            _clock = now;
+            UniNetTime.LocalClock = () => _clock;
         }
 
         private static void InvokeDriverRecord(params SpawnablePlayer[] behaviours)
@@ -128,7 +141,7 @@ namespace UniNet.Tests
             Assert.AreEqual(64, options.Depth);
             Assert.AreEqual(1.0 / 60.0, options.SampleIntervalSeconds, 1e-12);
             Assert.AreEqual(64, options.MaxObjects);
-            Assert.AreEqual(0.25, options.MaxRewindSeconds, 1e-12);
+            Assert.AreEqual(0.4, options.MaxRewindSeconds, 1e-12);
         }
 
         [Test]
@@ -188,6 +201,7 @@ namespace UniNet.Tests
             int slots = 8;
             nb.RecordHitboxSample(UniNetTime.Now, ref slots);   // direct call can allocate, but the query must still refuse
 
+            Assert.IsTrue(nb.HasPoseHistory, "off 여도 버퍼는 존재한다 — 거부 이유가 옵션이어야 한다");
             Assert.IsFalse(nb.TryGetHistoricalPose(UniNetTime.Now, out Vector3 p, out _), "off — 질의 거부");
             Assert.AreEqual(nb.transform.position, p, "현재 포즈 폴백");
         }
@@ -216,8 +230,217 @@ namespace UniNet.Tests
 
             int allocated = (a.HasPoseHistory ? 1 : 0) + (b.HasPoseHistory ? 1 : 0);
             Assert.AreEqual(1, allocated, "MaxObjects=1 — 한 개체만 포즈 버퍼");
-            Assert.AreEqual(0, a.RewindSampleCount, "포즈 경로는 레거시 버퍼를 쓰지 않는다");
-            Assert.AreEqual(0, b.RewindSampleCount, "포즈 경로는 레거시 버퍼를 쓰지 않는다");
+            // 포즈 경로도 위치 히스토리를 함께 기록한다(F03 P5) — 더 깊은 창(128 샘플)의 소스가 살아 있어야 한다.
+            Assert.AreEqual(1, a.RewindSampleCount, "포즈 경로도 위치 히스토리를 갱신한다");
+            Assert.AreEqual(1, b.RewindSampleCount, "예산 밖 개체도 위치 히스토리는 기록한다");
+        }
+
+        // ── P6 — 서버 전용 가드 · 옵션 경계 (뮤테이션으로 미검증이던 경로) ──────────
+
+        [Test]
+        public void TryGetHistoricalPose_서버가_아니면_false_현재_포즈_폴백이다()
+        {
+            UniNetHitboxHistory.Options.Enabled = true;
+            UniNetHitboxHistory.Options.Depth = 8;
+            UniNetHitboxHistory.Options.SampleIntervalSeconds = 0.0;
+            UniNetHitboxHistory.Options.MaxRewindSeconds = 10.0;
+            var nb = NewBehaviour();   // MakeServer 없음 — 클라이언트 측
+            int slots = 8;
+            nb.transform.position = new Vector3(5f, 0f, 0f);
+            nb.RecordHitboxSample(UniNetTime.Now - 0.1, ref slots);
+            nb.transform.position = new Vector3(9f, 0f, 0f);
+
+            Assert.IsTrue(nb.HasPoseHistory, "버퍼는 존재 — 거부 이유가 서버 권한이어야 한다");
+            Assert.IsFalse(nb.TryGetHistoricalPose(UniNetTime.Now - 0.1, out Vector3 p, out _), "클라 — 되감기 거부");
+            Assert.AreEqual(new Vector3(9f, 0f, 0f), p, "클라도 현재 포즈는 받는다");
+        }
+
+        [Test]
+        public void RecordHitboxSample_깊이는_2와_512로_클램프된다()
+        {
+            UniNetHitboxHistory.Options.Enabled = true;
+            UniNetHitboxHistory.Options.Depth = 1;
+            UniNetHitboxHistory.Options.SampleIntervalSeconds = 0.0;
+            var small = NewBehaviour("small");
+            int slots = 64;
+            for (int i = 0; i < 5; i++)
+                small.RecordHitboxSample(1000.0 + i, ref slots);
+            Assert.AreEqual(2, small.PoseSampleCount, "Depth<2 — 최소 2 샘플");
+
+            UniNetHitboxHistory.Options.Depth = 100000;
+            var big = NewBehaviour("big");
+            for (int i = 0; i < 600; i++)
+                big.RecordHitboxSample(2000.0 + i, ref slots);
+            Assert.AreEqual(512, big.PoseSampleCount, "Depth 상한 512");
+        }
+
+        [Test]
+        public void 드라이버_기록은_MaxObjects_0이면_새_버퍼를_할당하지_않는다()
+        {
+            UniNetHitboxHistory.Options.Enabled = true;
+            UniNetHitboxHistory.Options.MaxObjects = 0;
+            var nb = NewBehaviour();
+            InvokeDriverRecord(nb);
+
+            Assert.IsFalse(nb.HasPoseHistory, "MaxObjects=0 — 포즈 버퍼 미할당");
+            Assert.AreEqual(1, nb.RewindSampleCount, "0 은 신규 할당만 막는다 — 위치 히스토리는 계속 기록(F03 P4)");
+        }
+
+        [Test]
+        public void TryGetHistoricalPose_상한이_0이하면_나이_제한이_없다()
+        {
+            UniNetHitboxHistory.Options.Enabled = true;
+            UniNetHitboxHistory.Options.Depth = 64;
+            UniNetHitboxHistory.Options.SampleIntervalSeconds = 1.0 / 60.0;
+            var nb = NewBehaviour();
+            MakeServer(nb);
+            double now = UniNetTime.Now;
+            int slots = 64;
+            for (int i = 0; i <= 30; i++)
+                nb.RecordHitboxSample(now - 0.5 + i / 60.0, ref slots);
+
+            UniNetHitboxHistory.Options.MaxRewindSeconds = 0.25;
+            Assert.IsFalse(nb.TryGetHistoricalPose(now - 0.4, out _, out _), "0.25 — 0.4 s 나이 거절");
+
+            UniNetHitboxHistory.Options.MaxRewindSeconds = 0.0;
+            Assert.IsTrue(nb.TryGetHistoricalPose(now - 0.4, out _, out _), "0 — 나이 제한 없음(창 안)");
+
+            UniNetHitboxHistory.Options.MaxRewindSeconds = -1.0;
+            Assert.IsTrue(nb.TryGetHistoricalPose(now - 0.4, out _, out _), "음수 — 나이 제한 없음");
+        }
+
+        [Test]
+        public void TryGetHistoricalPose_미래_시각은_최신_포즈를_홀드한다()
+        {
+            UniNetHitboxHistory.Options.Enabled = true;
+            UniNetHitboxHistory.Options.Depth = 8;
+            UniNetHitboxHistory.Options.SampleIntervalSeconds = 0.0;
+            UniNetHitboxHistory.Options.MaxRewindSeconds = 10.0;
+            var nb = NewBehaviour();
+            MakeServer(nb);
+            double now = UniNetTime.Now;
+            int slots = 8;
+            nb.transform.position = new Vector3(1f, 0f, 0f);
+            nb.RecordHitboxSample(now - 0.1, ref slots);
+            nb.transform.position = new Vector3(2f, 0f, 0f);
+            nb.RecordHitboxSample(now, ref slots);
+
+            Assert.IsTrue(nb.TryGetHistoricalPose(now + 0.5, out Vector3 p, out _), "미래 시각도 true");
+            Assert.AreEqual(2f, p.x, 1e-4f, "미래 — 최신 샘플 홀드(끝값 계약)");
+        }
+
+        // ── P1 — 되감기 공식 · 기본 상한 (지연 예산) ───────────────────────────────
+
+        [Test]
+        public void 되감기_공식과_기본_상한은_지연_예산_표대로_동작한다()
+        {
+            UniNetHitboxHistory.Options.Enabled = true;
+            UniNetHitboxHistory.Options.Depth = 64;
+            UniNetHitboxHistory.Options.SampleIntervalSeconds = 0.0;
+            const double interp = 0.12;   // NetworkTransform.InterpolationDelay 기본값
+            const double fire = 500.0;    // 사격 시점(서버 도메인)
+            var nb = NewBehaviour();
+            MakeServer(nb);
+            UseClock(fire);
+            int slots = 64;
+
+            // 표: 옛 공식(−RTT/2)·옛 상한 0.25 는 130 ms 부터 무증상 폴백이었고,
+            //     게시된 공식(+RTT/2)·기본 상한 0.4 는 네 구간 모두 되감는다.
+            (int RttMs, bool LegacyRewinds, bool FixedRewinds)[] table =
+            {
+                (40, true, true),
+                (80, true, true),
+                (130, false, true),
+                (200, false, true),
+            };
+
+            long rejectionsBefore = UniNetEnvironment.HitboxRewindAgeRejections;
+            int expectedRejections = 0;
+
+            // 전 구간을 덮는 샘플을 한 번에 기록한다(시각 단조 증가) — 표의 모든 요청 시점이 버퍼 창 안에 있어야
+            // 나이 상한만 변수로 남는다(창을 벗어나면 나이와 무관하게 false 가 되어 표가 오염된다).
+            for (int i = 0; i <= 40; i++)
+                nb.RecordHitboxSample(fire - 0.4 + i * 0.01, ref slots);
+
+            foreach (var row in table)
+            {
+                double rtt = row.RttMs / 1000.0;
+                UseClock(fire + rtt * 0.5);            // 서버 수신 시각 = 사격 + c→s 편도
+                double clientNow = fire - rtt * 0.5;   // 클라 Now 는 s→c 편도만큼 뒤진다
+                double fixedRequest = clientNow + rtt * 0.5 - interp;
+                double legacyRequest = clientNow - rtt * 0.5 - interp;
+
+                UniNetHitboxHistory.Options.MaxRewindSeconds = 0.4;
+                Assert.AreEqual(row.FixedRewinds,
+                    nb.TryGetHistoricalPose(fixedRequest, out _, out _),
+                    $"RTT {row.RttMs} ms — 게시 공식(+RTT/2) · 기본 상한 0.4");
+
+                UniNetHitboxHistory.Options.MaxRewindSeconds = 0.25;
+                bool legacy = nb.TryGetHistoricalPose(legacyRequest, out _, out _);
+                Assert.AreEqual(row.LegacyRewinds, legacy,
+                    $"RTT {row.RttMs} ms — 옛 공식(−RTT/2) · 옛 상한 0.25 (리뷰 실측: 130 ms 부터 폴백)");
+                if (!row.LegacyRewinds) expectedRejections++;
+            }
+
+            Assert.AreEqual(expectedRejections,
+                UniNetEnvironment.HitboxRewindAgeRejections - rejectionsBefore,
+                "나이 상한 초과는 조용한 false 가 아니라 카운터로 구분된다");
+        }
+
+        // ── P2 — 포즈 창 밖 질의는 더 긴 위치 히스토리가 답한다 ─────────────────────
+
+        [Test]
+        public void GetHistoryPosition_포즈_창_밖이면_더_긴_위치_히스토리로_내려간다()
+        {
+            UniNetHitboxHistory.Options.Enabled = true;
+            UniNetHitboxHistory.Options.Depth = 3;              // 포즈 창 ≈ 3 샘플 ≈ 0.05 s
+            UniNetHitboxHistory.Options.SampleIntervalSeconds = 0.0;
+            UniNetHitboxHistory.Options.MaxRewindSeconds = 10.0;
+            var nb = NewBehaviour();
+            MakeServer(nb);
+            double now = UniNetTime.Now;
+            int slots = 3;
+
+            // 위치 히스토리: 12 샘플(≈0.11 s) — x 에 시각 오프셋을 그대로 기록
+            for (int i = 0; i < 12; i++)
+            {
+                double t = now - 0.11 + i * 0.01;
+                nb.transform.position = new Vector3((float)(t - now), 0f, 0f);
+                nb.RecordRewindSample(t);
+            }
+            // 포즈 버퍼: 마지막 3 샘플만 남김 — x 에 +100 을 더해 소스를 구분한다
+            for (int i = 9; i < 12; i++)
+            {
+                double t = now - 0.11 + i * 0.01;
+                nb.transform.position = new Vector3(100f + (float)(t - now), 0f, 0f);
+                nb.RecordHitboxSample(t, ref slots);
+            }
+            nb.transform.position = new Vector3(777f, 0f, 0f);   // 폴백이면 777 이 나와야 한다
+
+            Assert.IsTrue(nb.GetHistoryPosition(now - 0.01, out float px, out _, out _), "포즈 창 안 — 항상 true");
+            Assert.Greater(px, 90f, "창 안 질의는 포즈 버퍼가 답한다(소스 우선순위 유지)");
+
+            Assert.IsTrue(nb.GetHistoryPosition(now - 0.09, out float deep, out _, out _), "포즈 창 밖 — 위치 히스토리");
+            Assert.AreEqual(-0.09f, deep, 0.006f, "포즈 창 밖은 위치 히스토리 보간(가장 오래된 포즈 홀드가 아니다)");
+        }
+
+        // ── P5 — 포즈 ON 에서도 위치 히스토리는 계속 갱신된다 ──────────────────────
+
+        [Test]
+        public void 드라이버_기록은_포즈_on에서도_위치_히스토리를_계속_갱신한다()
+        {
+            UniNetHitboxHistory.Options.Enabled = true;
+            UniNetHitboxHistory.Options.Depth = 8;
+            UniNetHitboxHistory.Options.SampleIntervalSeconds = 0.0;
+            var nb = NewBehaviour();
+            UseClock(900.0);
+            InvokeDriverRecord(nb);
+            _clock += 1.0;
+            InvokeDriverRecord(nb);
+
+            Assert.IsTrue(nb.HasPoseHistory, "포즈 버퍼 생성");
+            Assert.AreEqual(2, nb.PoseSampleCount, "포즈 2 샘플");
+            Assert.AreEqual(2, nb.RewindSampleCount, "위치 히스토리도 2 샘플 — ON 에서 얼지 않는다");
         }
     }
 }

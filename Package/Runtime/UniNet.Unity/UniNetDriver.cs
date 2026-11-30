@@ -237,8 +237,11 @@ namespace UniNet.Unity
         }
 
         /// <summary>P4 — records positions of rewind-tracked objects (NetworkRewindHistory) in server-domain time.
-        /// F03 — when pose history is enabled, records a full pose instead and enforces the MaxObjects budget with a
-        /// pre-count pass (objects that already own a buffer keep recording; the budget only limits new allocations).
+        /// F03 — when pose history is enabled, records a full pose AND the position sample, enforcing the MaxObjects
+        /// budget with a pre-count pass (objects that already own a buffer keep recording; the budget only limits new
+        /// allocations). The position history keeps running on purpose: it holds 128 samples (≈2.1 s) against the pose
+        /// buffer's Depth (≈1.07 s default), and <see cref="NetworkBehaviour.GetHistoryPosition"/> falls back to it for
+        /// queries outside the pose window — freezing it would answer those with stale poses (F03 P2/P5).
         /// Off keeps the original single-pass position loop untouched.</summary>
         private static void RecordRewindHistory(IReadOnlyList<(ulong NetId, NetworkServer.ServerObjectEntry Entry)> objects, double serverTime)
         {
@@ -252,7 +255,10 @@ namespace UniNet.Unity
                 int slots = Math.Max(0, pose.MaxObjects) - allocated;
                 foreach (var (_, entry) in objects)
                     if (entry.Instance is NetworkBehaviour nb && nb.NetworkRewindHistory)
+                    {
                         nb.RecordHitboxSample(serverTime, ref slots);
+                        nb.RecordRewindSample(serverTime);
+                    }
                 return;
             }
             foreach (var (_, entry) in objects)

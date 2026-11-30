@@ -250,5 +250,87 @@ namespace UniNet.Tests
             ssim.TickServer(ref x, ref y, ref z);
             Assert.AreEqual(3u, ssim.LastAdoptedSeq, "다음 정상 입력은 계속된다");
         }
+
+        // ── F10 N-1 — 입력 도착 패턴: count-1 두 개가 한 틱에 ───────────────────────
+
+        [Test]
+        public void 한_틱에_바뀐_입력_두_개가_도착해도_둘_다_시뮬레이션된다()
+        {
+            UniNetMoveInputCompression.Options.Enabled = true;
+            var client = NewSim();
+            var fast = NewSim();
+            var slow = NewSim();
+            var csim = (INetworkMoveSimulation)client;
+            var fs = (INetworkMoveSimulation)fast;
+            var ss = (INetworkMoveSimulation)slow;
+            float cx = 0f, cy = 0f, cz = 0f, fx = 0f, fy = 0f, fz = 0f, sx = 0f, sy = 0f, sz = 0f;
+
+            client.SetInput(new CIn { Dx = 1 });
+            byte[] p1 = csim.PredictStep(1, ref cx, ref cy, ref cz);
+            fs.AdoptInput(1, p1, 1);
+            ss.AdoptInput(1, p1);
+            fs.TickServer(ref fx, ref fy, ref fz);
+            ss.TickServer(ref sx, ref sy, ref sz);
+            fs.TickServer(ref fx, ref fy, ref fz);   // 빈 큐 — 서버가 hold-last 로 1스텝 먼저 시뮬레이션(_holdSteps=1)
+            ss.TickServer(ref sx, ref sy, ref sz);
+
+            client.SetInput(new CIn { Dx = -1 });
+            byte[] p2 = csim.PredictStep(2, ref cx, ref cy, ref cz);
+            byte[] p3 = csim.PredictStep(3, ref cx, ref cy, ref cz);
+            fs.AdoptInput(2, p2, 1);
+            fs.AdoptInput(3, p3, 1);
+            ss.AdoptInput(2, p2);
+            ss.AdoptInput(3, p3);
+
+            Assert.AreEqual(2, QueueCount(fast), "count-1 두 개 모두 적재 — 첫 입력이 삼켜지지 않는다");
+            for (int i = 1; i <= 2; i++)
+            {
+                fs.TickServer(ref fx, ref fy, ref fz);
+                ss.TickServer(ref sx, ref sy, ref sz);
+                Assert.AreEqual(ss.LastAdoptedSeq, fs.LastAdoptedSeq, $"틱 {i} — ack 동일");
+                Assert.AreEqual(BitConverter.ToString(ss.WriteState()), BitConverter.ToString(fs.WriteState()), $"틱 {i} — 상태 동일");
+                Assert.AreEqual(sx, fx, 1e-5f, $"틱 {i} — 위치 동일");
+            }
+            Assert.AreEqual(3u, fs.LastAdoptedSeq, "마지막 스텝까지 ack");
+        }
+
+        // ── F10 N-3 — 결정성: 버스트 하트비트도 모든 스텝을 재구성한다 ──────────────
+
+        [Test]
+        public void 한_틱_버스트_하트비트는_모든_스텝을_재구성해_같은_상태를_만든다()
+        {
+            UniNetMoveInputCompression.Options.Enabled = true;
+            var client = NewSim();
+            var fast = NewSim();
+            var slow = NewSim();
+            var csim = (INetworkMoveSimulation)client;
+            var fs = (INetworkMoveSimulation)fast;
+            var ss = (INetworkMoveSimulation)slow;
+            float cx = 0f, cy = 0f, cz = 0f, fx = 0f, fy = 0f, fz = 0f, sx = 0f, sy = 0f, sz = 0f;
+
+            // 서버가 한 틱도 못 돈 사이(프레임 히치) 클라가 4스텝을 예측하고 count=4 하트비트 하나로 보냈다
+            client.SetInput(new CIn { Dx = 1 });
+            byte[] p1 = csim.PredictStep(1, ref cx, ref cy, ref cz);
+            byte[] p2 = csim.PredictStep(2, ref cx, ref cy, ref cz);
+            byte[] p3 = csim.PredictStep(3, ref cx, ref cy, ref cz);
+            byte[] p4 = csim.PredictStep(4, ref cx, ref cy, ref cz);
+            fs.AdoptInput(1, p1, 1);
+            fs.AdoptInput(4, p4, 4);
+            ss.AdoptInput(1, p1);
+            ss.AdoptInput(2, p2);
+            ss.AdoptInput(3, p3);
+            ss.AdoptInput(4, p4);
+
+            Assert.AreEqual(4, QueueCount(fast), "1 + 재구성된 2..4 — 재구성이 없으면 2(seq 1, 4)가 된다");
+            for (int i = 1; i <= 4; i++)
+            {
+                fs.TickServer(ref fx, ref fy, ref fz);
+                ss.TickServer(ref sx, ref sy, ref sz);
+                Assert.AreEqual(ss.LastAdoptedSeq, fs.LastAdoptedSeq, $"틱 {i} — 같은 시퀀스를 ack");
+                Assert.AreEqual(BitConverter.ToString(ss.WriteState()), BitConverter.ToString(fs.WriteState()), $"틱 {i} — 상태 동일");
+                Assert.AreEqual(sx, fx, 1e-5f, $"틱 {i} — 위치 동일");
+            }
+            Assert.AreEqual(4u, fs.LastAdoptedSeq, "4스텝 모두 시뮬레이션");
+        }
     }
 }

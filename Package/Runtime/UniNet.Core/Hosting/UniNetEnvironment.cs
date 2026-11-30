@@ -204,6 +204,51 @@ namespace UniNet.Core.Hosting
             }
         }
 
+        // ── F03 — hitbox rewind fallback telemetry ──
+
+        private static long _lastHitboxRewindAgeLogTicks;
+        private static long _hitboxRewindFallbacks;
+        private static long _hitboxRewindAgeRejections;
+
+        /// <summary>
+        /// F03 — every documented <see cref="UniNet.Unity.NetworkBehaviour.TryGetHistoricalPose"/> fallback (option off, no
+        /// buffer, age cap, before the buffer window). A non-zero value alone is NOT a fault: falling back to the current
+        /// pose is the contract. Use it to prove the feature is actually running (a request stream that should rewind but
+        /// shows only fallbacks means the option or the buffer is missing), and compare it with
+        /// <see cref="HitboxRewindAgeRejections"/> to separate benign misses from a latency-budget mismatch.
+        /// </summary>
+        public static long HitboxRewindFallbacks => System.Threading.Interlocked.Read(ref _hitboxRewindFallbacks);
+
+        /// <summary>
+        /// F03 — the age-cap subset of <see cref="HitboxRewindFallbacks"/>. This is the actionable number: every tick here
+        /// is a request the server refused as too old, i.e. the game's request instant or <c>MaxRewindSeconds</c> does not
+        /// match the measured latency (RTT ≳ 2·(MaxRewindSeconds − interpolationDelay)). Before this counter the rejection
+        /// was silent because <c>false</c> is a legal answer, so a total-failure-at-RTT case looked like a healthy rewind.
+        /// </summary>
+        public static long HitboxRewindAgeRejections => System.Threading.Interlocked.Read(ref _hitboxRewindAgeRejections);
+
+        /// <summary>F03 — counts one documented rewind fallback (see <see cref="HitboxRewindFallbacks"/>).</summary>
+        public static void ReportHitboxRewindFallback()
+            => System.Threading.Interlocked.Increment(ref _hitboxRewindFallbacks);
+
+        /// <summary>
+        /// F03 — counts one age-cap rejection (also a fallback) and returns true when the caller should log the details,
+        /// throttled to one line per <see cref="QueueDropLogWindowSeconds"/> so a mis-tuned request stream cannot flood.
+        /// </summary>
+        public static bool ReportHitboxRewindAgeRejection()
+        {
+            System.Threading.Interlocked.Increment(ref _hitboxRewindFallbacks);
+            System.Threading.Interlocked.Increment(ref _hitboxRewindAgeRejections);
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long window = (long)(System.Diagnostics.Stopwatch.Frequency * QueueDropLogWindowSeconds);
+            while (true)
+            {
+                long last = System.Threading.Interlocked.Read(ref _lastHitboxRewindAgeLogTicks);
+                if (last != 0 && now - last < window) return false;
+                if (System.Threading.Interlocked.CompareExchange(ref _lastHitboxRewindAgeLogTicks, now, last) == last) return true;
+            }
+        }
+
         /// <summary>This process's server runtime (set when the server/host starts).</summary>
         public static NetworkServer Server { get; private set; }
 

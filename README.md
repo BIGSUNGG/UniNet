@@ -402,13 +402,17 @@ server.SetVisibilityGrid(10f, 30f);
 UniNetManager.HitboxHistory.Enabled = true;
 UniNetManager.HitboxHistory.Depth = 64;                    // samples per object
 UniNetManager.HitboxHistory.SampleIntervalSeconds = 1.0 / 60.0;
-UniNetManager.HitboxHistory.MaxObjects = 64;               // recording budget per tick
-UniNetManager.HitboxHistory.MaxRewindSeconds = 0.25;       // older requests fall back to current pose
+UniNetManager.HitboxHistory.MaxObjects = 64;               // allocation budget (existing buffers keep recording past it)
+UniNetManager.HitboxHistory.MaxRewindSeconds = 0.4;        // older requests fall back to current pose
 
-// Server hit test — the game computes the request instant (client shot time − RTT/2 − interpolation delay).
+// Server hit test — the game computes the request instant.
+// Client UniNetTime.Now already lags the server by the s→c one-way delay, so ADD half-RTT:
+//   request = client shot instant (UniNetTime.Now) + RTT/2 − interpolation delay
+// A game that sends its raw local clock instead subtracts half-RTT. Budget: server-side age
+// = RTT/2 + interpolation, so 0.4 covers ~200 ms RTT at the 0.12 s default delay.
 private void RpcFire_Implementation(float dirX, float dirY, double hitTime)
 {
-    double t = Math.Clamp(hitTime, UniNetTime.Now - 0.25, UniNetTime.Now);   // trust-boundary clamp
+    double t = Math.Clamp(hitTime, UniNetTime.Now - UniNetManager.HitboxHistory.MaxRewindSeconds, UniNetTime.Now);   // trust-boundary clamp
     foreach (var target in FindTargets())
     {
         if (!target.TryGetHistoricalPose(t, out var pos, out var rot))

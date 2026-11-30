@@ -582,20 +582,27 @@ namespace UniNet.Unity
             bool wasEnabled = _prevGate;
             _prevGate = SimulationEnabled;
             if (wasEnabled && !SimulationEnabled)
+            {
+                _moveInputGate.Reset();   // F10 N-2 — the server drops its hold state here (DropPendingHistory); an unchanged input must not stay suppressed against it
                 sim?.DropPendingHistory();
+            }
             else if (!wasEnabled && SimulationEnabled)
                 TryReAnchor(sim);   // revive: re-anchor before the revive frame's step (r17 ISSUE-1)
         }
 
         /// <summary>Teleport re-anchor (ADR-0037 lineage): with no pending inputs and a server position
         /// beyond the snap threshold, adopt the server state — the ack path never fires while the sender
-        /// is idle/gated. Called mid-life and on the death-gate exit edge (MOV-002).</summary>
+        /// is idle/gated. Called mid-life and on the death-gate exit edge (MOV-002).
+        /// The send gate is reset with the simulation: OnTeleport clears the server's hold state, so the client
+        /// must not keep suppressing an unchanged input that the server no longer holds (F10 N-2 — the server-side
+        /// symmetric reset is MoveSimulation.OnTeleport).</summary>
         private void TryReAnchor(INetworkMoveSimulation sim)
         {
             if (sim.PendingCount != 0) return;
             float ddx = _predX - _px, ddy = _predY - _py, ddz = _predZ - _pz;
             if (ddx * ddx + ddy * ddy + ddz * ddz > SnapThreshold * SnapThreshold)
             {
+                _moveInputGate.Reset();
                 sim.OnTeleport();
                 _predX = _px; _predY = _py; _predZ = _pz;
                 _prevPredX = _predX; _prevPredY = _predY; _prevPredZ = _predZ;

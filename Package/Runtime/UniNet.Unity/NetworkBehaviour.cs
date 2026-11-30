@@ -156,11 +156,15 @@ namespace UniNet.Unity
         /// <summary>
         /// Server-only — queries the position at a past serverTime (UniNetTime domain) for lag-compensation rewind.
         /// Objects without recorded history return the current transform position (not rewind-tracked — caller's contract).
-        /// With F03 pose history enabled, the pose buffer's position is the source (it covers the same tick samples).
+        /// With F03 pose history enabled, the pose buffer answers only while the query is inside its own window; outside
+        /// it the query falls through to the position history, which holds 128 samples (≈2.1 s) versus the pose buffer's
+        /// <see cref="HitboxHistoryOptions.Depth"/> (≈1.07 s by default). The pose buffer clamps older-than-window queries
+        /// to its oldest sample, so taking it unconditionally would answer a 2 s-old query with a ~1 s-old pose.
         /// </summary>
         public bool GetHistoryPosition(double serverTime, out float x, out float y, out float z)
         {
             if (IsServer && UniNetHitboxHistory.Options.Enabled && _poseHistory != null
+                && _poseHistory.TryGetOldestTime(out double poseOldest) && serverTime >= poseOldest
                 && _poseHistory.Sample(serverTime, out x, out y, out z, out _, out _, out _, out _))
                 return true;
             if (IsServer && _rewindHistory != null && _rewindHistory.Sample(serverTime, out x, out y, out z))
@@ -173,23 +177,55 @@ namespace UniNet.Unity
         }
 
         /// <summary>
-        /// F03 — server-only historical pose for hitbox rewind. <paramref name="serverTime"/> is the request instant
-        /// the game computes (client shot time − RTT/2 − interpolation delay, clamped by the caller). Returns false and
-        /// fills the CURRENT transform pose when: the option is off, no pose buffer exists, the query is older than
-        /// <see cref="HitboxHistoryOptions.MaxRewindSeconds"/> (age cap), or the query predates the buffer window. The
-        /// caller therefore always has a usable pose and can distinguish a real rewind by the return value. Future
-        /// timestamps hold the latest sample (same end-value contract as <see cref="GetHistoryPosition"/>).
+        /// F03 — server-only historical pose for hitbox rewind. <paramref name="serverTime"/> is the request instant the
+        /// game computes and <b>it is an instant in the server domain</b> (<see cref="UniNetTime.Now"/> domain): with a
+        /// client-side <c>UniNetTime.Now</c> clock — which already lags the server by the server→client one-way delay —
+        /// the instant is <c>Now + RTT/2 − interpolation delay</c>. ADD the half round trip; subtracting it double-counts
+        /// the bias, and the age the server sees becomes <c>1.5·RTT + interpolation delay</c> instead of
+        /// <c>RTT/2 + interpolation delay</c>. The caller clamps the client-supplied value (it is untrusted input).
+        /// Returns false and fills the CURRENT transform pose when: the option is off, no pose buffer exists, the query is
+        /// older than <see cref="HitboxHistoryOptions.MaxRewindSeconds"/> (age cap), or the query predates the buffer
+        /// window. The caller therefore always has a usable pose and can distinguish a real rewind by the return value.
+        /// Future timestamps hold the latest sample (same end-value contract as <see cref="GetHistoryPosition"/>).
+        /// A false is contractual — audit a suspected mis-rewind against <see cref="UniNetEnvironment.HitboxRewindFallbacks"/>
+        /// (every fallback) and <see cref="UniNetEnvironment.HitboxRewindAgeRejections"/> (the age-cap subset, i.e. the
+        /// request formula or budget does not match the measured latency); the age-cap path also logs once per window.
         /// </summary>
         public bool TryGetHistoricalPose(double serverTime, out Vector3 position, out Quaternion rotation)
         {
             position = transform.position;
             rotation = transform.rotation;
-            if (!IsServer || !UniNetHitboxHistory.Options.Enabled || _poseHistory == null) return false;
+            if (!IsServer || !UniNetHitboxHistory.Options.Enabled || _poseHistory == null)
+            {
+                UniNetEnvironment.ReportHitboxRewindFallback();
+                return false;
+            }
+
             double maxRewind = UniNetHitboxHistory.Options.MaxRewindSeconds;
-            if (maxRewind > 0.0 && serverTime < UniNetTime.Now - maxRewind) return false;
-            if (!_poseHistory.TryGetOldestTime(out double oldest) || serverTime < oldest) return false;
+            if (maxRewind > 0.0 && serverTime < UniNetTime.Now - maxRewind)
+            {
+                if (UniNetEnvironment.ReportHitboxRewindAgeRejection())
+                    UniNetEnvironment.LogFault(new System.InvalidOperationException(
+                        "[UniNet] 히트박스 되감기 나이 상한 초과 — 요청 시점이 MaxRewindSeconds보다 오래됐습니다. " +
+                        $"age={(UniNetTime.Now - serverTime):F3}s, MaxRewindSeconds={maxRewind:F3}s, " +
+                        "공식은 '클라이언트 사격 시각 + RTT/2 − 보간 지연'(UniNetTime.Now 기준)이며 상한은 RTT/2 + 보간 지연을 덮어야 합니다 — " +
+                        $"누적 {(UniNetEnvironment.HitboxRewindAgeRejections)}회. (F03)"));
+                return false;
+            }
+
+            if (!_poseHistory.TryGetOldestTime(out double oldest) || serverTime < oldest)
+            {
+                UniNetEnvironment.ReportHitboxRewindFallback();
+                return false;
+            }
+
             if (!_poseHistory.Sample(serverTime, out float x, out float y, out float z,
-                                     out float rx, out float ry, out float rz, out float rw)) return false;
+                                     out float rx, out float ry, out float rz, out float rw))
+            {
+                UniNetEnvironment.ReportHitboxRewindFallback();
+                return false;
+            }
+
             position = new Vector3(x, y, z);
             rotation = new Quaternion(rx, ry, rz, rw);
             return true;

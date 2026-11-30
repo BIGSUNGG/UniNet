@@ -85,13 +85,15 @@ RpcSubmitMove(seq, _env);
 
 1. 기존 가드: `seq <= _lastSeenSeq` 기각, `payload.Length > InputCapacityBytes` 기각, payload 파싱 실패는 드롭·카운트.
 2. `compressed = holdCount > 0 && Options.Enabled && _inputExpirySteps == 0`.
-3. 비압축 경로(기존과 동일): 큐에 1개 enqueue, `_holdSteps = 0`, `_holdTracking = Options.Enabled` (아래 참고).
-4. 압축 경로:
+3. 비압축 경로(기존과 동일): 큐에 1개 enqueue, `_holdSteps = 0`, `_holdTracking = Options.Enabled && _inputExpirySteps == 0` (MOV-003 만료 정책이 켜져 있으면 압축 자체가 비활성이므로 추적도 켜지 않는다 — 아래 참고).
+4. 압축 경로(`holdCount > 1`):
    - `owed = holdCount − _holdSteps`. `_holdSteps` 는 마지막 채택 이후 **빈 큐로 hold-last 시뮬레이션한 스텝 수**다.
    - `owed <= 0`: 서버가 이미 그 스텝들을 같은 입력으로 시뮬레이션했다. `_input = input`, `LastAdoptedSeq = seq` 로 즉시 채택하고 큐는 비워 둔다(ack 점프).
    - `owed > 0`: `seq − owed + 1 .. seq` 를 큐에 순서대로 넣는다. 이미 본 시퀀스(`_lastSeenSeq` 이하)는 재구성하지 않는다. 큐가 포화되면 비압축 스트림과 동일하게 최고령 입력이 폐기되고, 클라이언트의 ack 롤백이 수렴한다.
    - `_holdSteps = 0`, `_holdTracking = true`, `_lastSeenSeq = seq`.
 5. `TickServer` 는 큐에서 1개를 꺼내 `LastAdoptedSeq` 를 전진시킨다. 큐가 비면 `_holdTracking` 일 때만 `_holdSteps++` 하고, MOV-003 입력 만료 정책이 켜져 있으면 기존 규칙대로 `default` 로 전환한다.
+
+**fast path 는 하트비트에만**: `owed <= 0` 즉시 채택은 `holdCount > 1` 하트비트에만 적용한다. `holdCount = 1` 은 “입력이 바뀌었다”는 뜻이고, 직전 hold 런이 있었다면 `_holdSteps >= 1` 이라 `owed = 1 − _holdSteps` 가 0 이하가 되어 **첫 채택이 삼켜진다**. 서버 틱 사이에 입력이 두 번(~A~B) 바뀌면 A 의 스텝이 사라지고 B 부터 시뮬레이션되어 “같은 입력 시퀀스 ⇒ 같은 상태” 계약이 깨진다(F10 리뷰 N-1). 그래서 count-1 은 직전 실행 유무와 무관하게 항상 enqueue 다.
 
 **첫 메시지 추적**: 압축 스트림의 첫 스텝은 `holdCount = 1` 이므로 **기존 8+L 포맷**으로 전송된다. 서버는 이 메시지를 비압축 경로로 채택하지만, 옵션이 켜져 있으면 `_holdTracking = true` 로 시작한다. 이 처리가 없으면 첫 하트비트가 서버가 이미 hold-last로 시뮬레이션한 스텝을 다시 재구성해 중복 시뮬레이션이 된다.
 
@@ -128,6 +130,9 @@ RpcSubmitMove(seq, _env);
 
 - `ResetOwnerStream`(소유권 재바인딩)·`OnNetworkPoolReset`(풀 재사용)에서 게이트를 리셋한다.
 - `OnTeleport`/`ResetOwnershipStream`/`DropPendingHistory` 는 서버의 `_holdSteps`/`_holdTracking` 을 0/false로 되돌린다. 텔레포트 후 첫 입력은 새 런으로 취급된다.
+- **클라 게이트도 같은 지점에서 리셋한다**(F10 리뷰 N-2). 서버가 런을 끊는 모든 사건에서 클라도 대칭으로 되돌린다:
+  - 재앵커 텔레포트 분기: `TryReAnchor` 가 스냅 임계를 넘어 `sim.OnTeleport()` 를 부를 때 `_moveInputGate.Reset()`.
+  - 게이트 OFF 에지(`SimulationEnabled` true→false): 서버는 `DropPendingHistory` 로 런을 끊으므로 클라도 같이 리셋. 이게 없으면 재활성화 후 같은 입력이 이전 억제 슬롯에 묶여 서버가 새 런으로 보고 바로 채택하면서 클라 ack 카운트가 틀어진다.
 - epoch 불일치 입력은 기존과 동일하게 조용히 기각되고 `MoveEpochMismatches` 에 계수된다. 압축 메시지도 같은 epoch 접두를 갖는다.
 
 ### 기본 OFF 비용
@@ -138,21 +143,32 @@ RpcSubmitMove(seq, _env);
 
 ## 테스트 / 검증
 
-`Sandbox/Assets/Tests/EditMode/MoveInputCompressionTests.cs` — 8건:
+`Sandbox/Assets/Tests/EditMode/MoveInputCompressionTests.cs` — 10건:
 
 - 게이트: 동일 입력 8스텝 → 1회 전송 + `holdCount=8` 경계 하트비트, 입력 변경 즉시 전송
 - 게이트 `Reset` 후 첫 스텝은 값과 무관하게 전송
 - `MaxHoldTicks` 1..8 클램프
 - 결정성: 같은 입력 시퀀스 40스텝을 압축/비압축으로 보내 상태 바이트·위치 동일
+- **결정성(재구성 바른)**: 한 `TickServer` 사이에 하트비트 버스트가 와도 압축 스트림이 비압축과 **같은 ack 순서·큐 길이·상태 바이트**를 낸다(재구성만 되돌리면 실패)
+- **한 틱에 바뀐 입력 두 개**(count-1 연속): 첫 채택이 삼켜지지 않고 두 스텝 모두 시뮬레이션된다(N-1)
 - 빠른 도착: seq 2..9 하트비트가 8개 시퀀스를 재구성하고 순서대로 ack
 - 서버가 이미 더 시뮬레이션한 경우(`owed <= 0`): 즉시 ack, 큐 비움
 - 서버 옵션 OFF: 유지 카운트를 무시하고 1회만 채택
 - 압축 경로의 malformed(빈 payload·holdCount 0·잘린 확장)는 예외 없이 드롭되고 다음 정상 입력이 계속됨
 
+`Sandbox/Assets/Tests/EditMode/Mov002DeathGateTests.cs` — 클라 송신 게이트가 서버 런 끊기와 대심적으로 리셋되는지 2건(N-2): 재앵커 텔레포트 분기, 게이트 OFF 에지.
+
 `Sandbox/Assets/Tests/EditMode/MoveSimulationTests.cs` 의 기존 24건은 압축 OFF 경로·큐 규율·malformed 관측 계약을 그대로 검증한다(회귀 0).
 
-되돌림 프로브: `MoveSimulation.AdoptCore` 의 `compressed` 분기를 `false` 로 고정(서버 재구성 제거)하고 `MoveInputCompressionTests` 만 실행 → **2건 실패**(`빠른_도착은_건너뛴_시퀀스를_재구성해_순서대로_채택한다`, `서버가_이미_더_시뮬레이션했으면_카운트는_즉시_채택되고_큐는_비어_있다`), `.crew/logs/f10-revertprobe.xml`. 복원 후 전건 통과.
+되돌림 프로브(`C:\Projects\DS\.crew\probe3.sh`, 각 뮤테이션은 `cp` 백업 후 복원):
+
+| 뮤테이션 | 실패한 테스트 |
+|---|---|
+| `AdoptCore` 의 `compressed` 분기를 `false` 로 고정(재구성 제거) | 빠른 도착 / owed≤0 / 하트비트 버스트 결정성 (3건) |
+| fast path 조건 `owed <= 0 && holdCount > 1` → `owed <= 0` | `한_틱에_바뀐_입력_두_개가_도착해도_둘_다_시뮬레이션된다` |
+| `TryReAnchor`/게이트 OFF 에지의 `_moveInputGate.Reset()` 두 줄 제거 | `게이트_off_에지는_송신_게이트를_서버와_대칭적으로_리셋한다`, `재앵커_텔레포트_분기는_송신_게이트를_서버와_대칭적으로_리셋한다` |
 
 ## 변경 이력
 
 - 2026-11-30 — 최초 작성. F10 구현(v0.30.0), EditMode 8건, 기본 OFF.
+- 2026-11-30 — F10 리뷰 NOTE 해소. fast path 를 하트비트(`holdCount > 1`)에만 적용해 count-1 입력 손실을 막고(N-1), 클라 송신 게이트를 서버 런 끊기 지점(재앵커 텔레포트·게이트 OFF 에지)에서 대심 리셋(N-2), 재구성을 되돌리면 실패하는 결정성 테스트 추가(N-3), `_holdTracking` 조건 명시(N-4). EditMode 10건 + MOV-002 2건.

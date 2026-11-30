@@ -75,7 +75,7 @@
 
 두 기능 모두 **기본 OFF** 이며, OFF 경로는 0.29.0과 동일하다.
 
-- **F03 히트박스 포즈 리와인드** — `NetworkRewindHistory = true` 인 서버 개체에 `PoseHistory`(위치+회전)를 기록한다. `UniNetDriver` 가 틱마다 `HitboxHistoryOptions` 예산(최대 개체 수) 안에서 `NetworkBehaviour.RecordHitboxSample` 을 호출하고, 게임은 `TryGetHistoricalPose(serverTime, out position, out rotation)` 로 과거 자세를 질의한다. 이력은 **서버 로컬**이라 와이어가 불변이며, 요청 시점(클라 사격 시각 − RTT/2 − 보간 지연)은 게임이 계산해 전달한다. `MaxRewindSeconds` 초과·버퍼 창 이전·서버 아님·옵션 OFF 는 모두 false + 현재 자세 fallback이다(판정 거부가 아니라 근사 판정).
+- **F03 히트박스 포즈 리와인드** — `NetworkRewindHistory = true` 인 서버 개체에 `PoseHistory`(위치+회전)를 기록한다. `UniNetDriver` 가 틱마다 `HitboxHistoryOptions` 예산(최대 개체 수) 안에서 `NetworkBehaviour.RecordHitboxSample` 을 호출하고, 게임은 `TryGetHistoricalPose(serverTime, out position, out rotation)` 로 과거 자세를 질의한다. 이력은 **서버 로컬**이라 와이어가 불변이며, 요청 시점은 게임이 계산해 전달한다 — 문서화된 식은 `UniNetTime.Now + RTT/2 − 보간 지연`(클라 `Now` 가 이미 s→c 편도를 흡수하므로 반RTT 를 빼면 이중 계산된다). `MaxRewindSeconds`(기본 0.4) 초과·버퍼 창 이전·서버 아님·옵션 OFF 는 모두 false + 현재 자세 fallback이다(판정 거부가 아니라 근사 판정). `GetHistoryPosition` 은 포즈 창 밖 질의를 더 긴 위치 히스토리(128샘플)로 내린다.
 - **F10 이동 입력 정지 압축** — 소유자가 같은 입력을 유지하면 `MoveInputSendGate` 가 전송을 생략하고 `MaxHoldTicks`(1..8, 서버 큐 용량과 동일) 경계에서 `holdCount` 1바이트를 덧붙인 하트비트를 보낸다. 서버 `MoveSimulation` 은 빈 큐로 이미 시뮬레이션한 스텝 수(`_holdSteps`)를 빼고 남은 시퀀스만 큐에 재구성하며, `owed <= 0` 이면 ack를 즉시 점프시킨다. 소유자 시뮬레이션은 매 스텝 수행되므로 예측 품질은 변하지 않고, 같은 입력 시퀀스는 압축 여부와 무관하게 같은 상태를 낸다. 압축 메시지는 추가 전용 포맷(`8+L` → `9+L`)이라 비압축 스트림은 바이트 동일하다.
 
 ## 의존성 규칙

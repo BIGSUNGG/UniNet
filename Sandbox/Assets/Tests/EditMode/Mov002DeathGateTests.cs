@@ -327,5 +327,61 @@ namespace UniNet.Tests
             InvokeUpdate(nt);   // divergence < SnapThreshold — no re-anchor, no snap (pre-existing behavior)
             Assert.AreEqual(y, GetField(nt, "_predY"), 1e-5f, "pending==0 사망 — 스냅 없음 (점프 예측 좌표 유지)");
         }
+
+        // ── F10 N-2 — 송신 게이트는 서버 hold 상태와 같은 순간에 리셋된다 ───────────────
+
+        private static object Gate(NetworkTransform nt)
+            => typeof(NetworkTransform).GetField("_moveInputGate", BindingFlags.NonPublic | BindingFlags.Instance)
+                .GetValue(nt);
+
+        private static bool GateShouldSend(object gate, byte[] payload, out int holdCount)
+        {
+            var m = gate.GetType().GetMethod("ShouldSend", BindingFlags.Public | BindingFlags.Instance);
+            object[] args = { payload, 8, 0 };
+            bool send = (bool)m.Invoke(gate, args);
+            holdCount = (int)args[2];
+            return send;
+        }
+
+        [Test]
+        public void 게이트_off_에지는_송신_게이트를_서버와_대심적으로_리셋한다()
+        {
+            var nt = NewOwner(out _);
+            SetField(nt, "_accumulator", -10000f);
+            InvokeUpdate(nt);
+
+            object gate = Gate(nt);
+            byte[] payload = { 7, 7 };
+            Assert.IsTrue(GateShouldSend(gate, payload, out _), "첫 입력은 전송");
+            Assert.IsFalse(GateShouldSend(gate, payload, out _), "동일 입력 — 유지(억제) 중");
+
+            nt.SimulationEnabled = false;
+            InvokeUpdate(nt);   // OFF 에지 — 서버는 DropPendingHistory 로 hold 상태를 소거한다
+
+            Assert.IsTrue(GateShouldSend(gate, payload, out int count), "OFF 에지 — 클라도 게이트 리셋(서버와 대심)");
+            Assert.AreEqual(1, count, "리셋 후 하트비트 카운트는 1");
+        }
+
+        [Test]
+        public void 재앵커_텔레포트_분기는_송신_게이트를_서버와_대심적으로_리셋한다()
+        {
+            var nt = NewOwner(out var sim);
+            var isim = (INetworkMoveSimulation)sim;
+            SetField(nt, "_accumulator", -10000f);
+            InvokeUpdate(nt);
+
+            object gate = Gate(nt);
+            byte[] payload = { 4, 4 };
+            Assert.IsTrue(GateShouldSend(gate, payload, out _));
+            Assert.IsFalse(GateShouldSend(gate, payload, out _), "유지 중");
+            Assert.AreEqual(0, isim.PendingCount, "펜딩 없음 — 재앵커 경로의 진입 조건");
+
+            SetField(nt, "_px", 100f);   // 서버 권위 위치가 SnapThreshold 밖 — TryReAnchor → OnTeleport
+            InvokeUpdate(nt);
+
+            Assert.AreEqual(100f, GetField(nt, "_predX"), 0.01f, "재앵커 발생(전제)");
+            Assert.IsTrue(GateShouldSend(gate, payload, out int count), "텔레포트 — 클라도 게이트 리셋(서버 OnTeleport 와 대심)");
+            Assert.AreEqual(1, count);
+        }
     }
 }
