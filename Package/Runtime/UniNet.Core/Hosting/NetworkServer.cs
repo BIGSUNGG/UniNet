@@ -261,6 +261,14 @@ namespace UniNet.Core.Hosting
         public long BaselineSkippedCount => _baselineSkipped;
 
         /// <summary>
+        /// UNI-PERF-011 — cumulative objects skipped for one replication tick because a user visibility/dormancy hook
+        /// (IUniNetReplicationPolicy.IsNetworkRelevant / IsNetworkDormant, or the spawn transform during the visibility
+        /// pass) faulted. The fault is throttled-logged per object and the skipped object is retried on the next tick;
+        /// every other object is still replicated in the same tick. Observation counter (main thread).
+        /// </summary>
+        public long VisibilitySkippedCount => _visibilitySkipped;
+
+        /// <summary>
         /// FR-06 — cumulative deferrals coalesced into an already-queued entry for the same (NetId, SubId). The retained
         /// entry is rewritten to the LATEST full state (semantic-preserving replacement: any receiver converges from any
         /// prior state, collections included — a tag-1 full, never an op-delta replay). Observation counter (main thread).
@@ -311,17 +319,12 @@ namespace UniNet.Core.Hosting
         /// <summary>Sends a relevancy transition — the same entry baseline as catch-up (ownership notice first, then spawn/full state), outside the budget.</summary>
         private bool SendVisibilityState(ServerConnection conn, ulong netId, ServerObjectEntry entry)
         {
-            try
-            {
-                if (!SendBaseline(conn, _baselineBatch, netId, entry, invalidateDeferred: true)) return false;
-                FlushBaseline(conn, _baselineBatch);
-                return true;
-            }
-            finally
-            {
-                // SEC-005 — shared buffer: a fault discards the remainder instead of flushing it to the next recipient.
-                _baselineBatch.Clear();
-            }
+            // SEC-006 — per-call batch: a user serializer inside SendBaseline may call SetOwner, whose nested ownership
+            // baseline must never flush this recipient's draft to another one.
+            var batch = new BatchBuffer();
+            if (!SendBaseline(conn, batch, netId, entry, invalidateDeferred: true)) return false;
+            FlushBaseline(conn, batch);
+            return true;
         }
 
         /// <summary>

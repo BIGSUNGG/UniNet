@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="2" result="Failed(Child)" total="2" passed="0" failed="2" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-11-30 20:36:28Z" end-time="2026-11-30 20:36:28Z" duration="0.102965">
+  <test-suite type="TestSuite" id="1000" name="Sandbox" fullname="Sandbox" runstate="Runnable" testcasecount="522" result="Failed" site="Child" start-time="2026-11-30 20:36:28Z" end-time="2026-11-30 20:36:28Z" duration="0.102965" total="2" passed="0" failed="2" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="EditMode" />
+    </properties>
+    <failure>
+      <message><![CDATA[One or more child tests had errors]]></message>
+    </failure>
+    <test-suite type="Assembly" id="1613" name="UniNet.Tests.EditMode.dll" fullname="C:/Projects/DS/UniNet/Sandbox/Library/ScriptAssemblies/UniNet.Tests.EditMode.dll" runstate="Runnable" testcasecount="522" result="Failed" site="Child" start-time="2026-11-30 20:36:28Z" end-time="2026-11-30 20:36:28Z" duration="0.094252" total="2" passed="0" failed="2" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="59868" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <failure>
+        <message><![CDATA[One or more child tests had errors]]></message>
+      </failure>
+      <test-suite type="TestSuite" id="1614" name="UniNet" fullname="UniNet" runstate="Runnable" testcasecount="522" result="Failed" site="Child" start-time="2026-11-30 20:36:28Z" end-time="2026-11-30 20:36:28Z" duration="0.093352" total="2" passed="0" failed="2" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <failure>
+          <message><![CDATA[One or more child tests had errors]]></message>
+        </failure>
+        <test-suite type="TestSuite" id="1615" name="Tests" fullname="UniNet.Tests" runstate="Runnable" testcasecount="522" result="Failed" site="Child" start-time="2026-11-30 20:36:28Z" end-time="2026-11-30 20:36:28Z" duration="0.092913" total="2" passed="0" failed="2" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <failure>
+            <message><![CDATA[One or more child tests had errors]]></message>
+          </failure>
+          <test-suite type="TestFixture" id="1027" name="BaselineBufferIsolationTests" fullname="UniNet.Tests.BaselineBufferIsolationTests" classname="UniNet.Tests.BaselineBufferIsolationTests" runstate="Runnable" testcasecount="2" result="Failed" site="Child" start-time="2026-11-30 20:36:28Z" end-time="2026-11-30 20:36:28Z" duration="0.081598" total="2" passed="0" failed="2" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <failure>
+              <message><![CDATA[One or more child tests had errors]]></message>
+            </failure>
+            <test-case id="1028" name="가시성_기준선_중_nested_소유권_기준선은_다른_수신자의_초안을_가져가지_않는다" fullname="UniNet.Tests.BaselineBufferIsolationTests.가시성_기준선_중_nested_소유권_기준선은_다른_수신자의_초안을_가져가지_않는다" methodname="가시성_기준선_중_nested_소유권_기준선은_다른_수신자의_초안을_가져가지_않는다" classname="UniNet.Tests.BaselineBufferIsolationTests" runstate="Runnable" seed="2015373351" result="Failed" start-time="2026-11-30 20:36:28Z" end-time="2026-11-30 20:36:28Z" duration="0.065538" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <failure>
+                <message><![CDATA[  가시성 기준선 초안이 중첩 소유권 기준선의 수신자에게 새면 안 된다
+  Expected: 0
+  But was:  1
+]]></message>
+                <stack-trace><![CDATA[at UniNet.Tests.BaselineBufferIsolationTests.가시성_기준선_중_nested_소유권_기준선은_다른_수신자의_초안을_가져가지_않는다 () [0x00091] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\BaselineBufferIsolationTests.cs:85
+]]></stack-trace>
+              </failure>
+            </test-case>
+            <test-case id="1029" name="소유권_기준선_중_nested_소유권_기준선은_다른_수신자의_초안을_가져가지_않는다" fullname="UniNet.Tests.BaselineBufferIsolationTests.소유권_기준선_중_nested_소유권_기준선은_다른_수신자의_초안을_가져가지_않는다" methodname="소유권_기준선_중_nested_소유권_기준선은_다른_수신자의_초안을_가져가지_않는다" classname="UniNet.Tests.BaselineBufferIsolationTests" runstate="Runnable" seed="988410310" result="Failed" start-time="2026-11-30 20:36:28Z" end-time="2026-11-30 20:36:28Z" duration="0.003428" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <failure>
+                <message><![CDATA[  바깥 소유권 기준선 초안이 중첩 기준선의 수신자에게 새면 안 된다
+  Expected: 0
+  But was:  1
+]]></message>
+                <stack-trace><![CDATA[at UniNet.Tests.BaselineBufferIsolationTests.소유권_기준선_중_nested_소유권_기준선은_다른_수신자의_초안을_가져가지_않는다 () [0x00057] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\BaselineBufferIsolationTests.cs:100
+]]></stack-trace>
+              </failure>
+              <output><![CDATA[Saving results to: C:/Projects/DS/UniNet/Builds/fix5-revert-sec.xml
+]]></output>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>

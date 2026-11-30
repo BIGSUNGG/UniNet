@@ -34,6 +34,8 @@
 - **메인 큐·수신 관측 (FR-06)**: `UniNetEnvironment.MainQueueCapacity`(기본 65536) 상한 초과 적재는 `LogFault` 예외 + `DroppedMainActions` 카운터로 명시 드롭된다(드레인은 호출당 예산 내에서 수행되고 잔여는 다음 프레임으로 FIFO 이월된다 — D03). 수신 측 슬롯 부재/미등록 methodId skip은 `DroppedReplicateEntries`로 관측된다(생성 코드 경로 — 동봉 analyzer 재빌드 후 적용)
 - **버전**: 와이어 포맷 변경 — `UniNetInfo.Version` 0.3.0 (ADR-0028 핸드셰이크가 구버전 혼속 거부)
 - **틱 할당 제거 (UNI-PERF-007/008, 0.31.1)**: 예산 연기 후보(`DeferredDelta`)는 틱마다 새 객체를 만들지 않고 `Stack<DeferredDelta>` 풀에서 재사용한다(해제 시 수신자 비트·참조 정리 후 반환, tick 밖 제거는 `_tickActive` 로 즉시/지연 반환을 구분해 이중 반환 방지). `NetworkServer.SnapshotObjects(List<(ulong NetId, ServerObjectEntry Entry)>)` 오버로드(기존 `IReadOnlyList` 반환형 유지 — 추가 전용, 버퍼는 호출 간 비보관)를 추가하고 `UniNetDriver` 가 정적 리스트를, 무인자 `TickReplication()` 이 내부 `_tickSnapshot` 을 재사용해 프레임별 스냅샷 배열 할당을 없앴다. 변경 sub 1,000개 기준 **647,168 B → 462,848 B/틱**(≈−28%), 객체 1,000개 스냅샷 **16,384 B → 0 B/호출**(`GC.GetTotalMemory(false)` 증가 틱 중앙값 — 이 런타임은 `GC.GetAllocatedBytesForCurrentThread()` 가 항상 0). 와이어·전달 계약 불변.
+- **가시성 훅 격리 (UNI-PERF-011, 0.31.2)**: 복제 틱의 객체 루프에서 `UpdateVisibility`(사용자 relevancy·dormancy 훅 포함) 호출을 객체별 try/catch 로 감싼다. 예외가 난 객체는 **그 틱만** 건너뛰고(카운터 `NetworkServer.VisibilitySkippedCount`, 객체당 5초 스로틀 `LogFault` 1건) 나머지 객체의 델타·배치는 같은 틱에 계속 전송된다. 이전에는 훅 하나의 예외가 `TickReplication` 전체를 중단시켜 같은 틱의 모든 수신자 복제가 유실될 수 있었다. 서브 직렬화 격리(아래)와 동형이며, 예외 객체는 다음 틱에 다시 평가된다.
+- **기준선 배치 지역화 (UNI-SEC-006, 0.31.2)**: `SendOwnershipBaseline`·`SendVisibilityState` 가 서버 전역 `_baselineBatch` 를 공유하던 것을 호출 단위 `BatchBuffer` 로 분리했다(SEC-005 캐치업과 동일 패턴). 중첩 호출(사용자 serializer 가 `SetOwner` 를 호출해 내부 소유권 기준선이 먼저 flush/clear)이나 전송 예외에서도 초안 엔트리가 다른 수신자에게 섞이지 않는다. 호출당 배치 버퍼 1개 할당은 소유권 전환·가시성 재진입 빈도에서만 발생한다.
 - 스폰·캐치업·OwnerUpdate·킬피드 같은 이벤트 RPC는 기존 신뢰 경로 그대로
 
 ## 테스트 / 검증
@@ -42,6 +44,8 @@
 - **EditMode** `DeferredBacklogTests` 4종(FR-06) — 120틱 지속 과부하에서 연기 큐가 키 수에 묶이고(무한 축적 아님) 병합 카운터 관측 후 수신자 최신 권위 값 수렴, FastArray 변경의 최신 전체 수렴, 큐 상한 도달 초과분의 강제 송신 명시성(`DeferredForcedSendCount`+실제 전송 단언), 메인 큐 상한 초과의 LogFault+카운터 명시 관측과 예산 내 드레인 계약(잔여는 다음 프레임 FIFO 이월 — D03)
 - **EditMode** `CoreInvariantRegressionTests` **15/15 PASS**(AUDIT-F11/F12/F15, 2026-10-27; 격리 Unity CLI) — 양측/owner뷰 장애 × 2/66연결·Reliable/Unreliable, 연결 ID 이동·새 수신자·현재 비관련 게이트, 실제 생성 FastArray applier의 원본 op 순차 재생, 중간 배치 송신 예외의 pooled 비트 반환/후속 보존, 정상 serializer에서도 우선순위 상승·하락과 다른 키 혼합 시 같은 키 선행 순서, 포화 detach의 스레드/FIFO·1회성·매핑·유예 재부착·반복 churn 입장 역압을 검증했다. 정규 JSON `Logs/pi-unity-tests-editmode-20261027T070203283Z-b4f3f4a8d42a41b7a32288ae70c35a9f.json`. 먼저 실행한 70/70 기존 회귀는 invalid GUID로 무시된 이 새 클래스를 포함하지 않는다. 실제 Core probe는 수정 전 반례/수정 후 `CORE_PROBE_FAILURES=0`을 별도 보존한다. 네트워크 채널 장애 뒤 모든 FastArray 원본을 재시도한다는 의미는 아니다
 - **EditMode** `AoiReentryBaselineTests` 3종(FR-04) — 동적 스폰→AOI 이탈→서버 값 변경→재진입 스폰 수신 시 기존 인스턴스 값·트랜스폼 갱신·무재생성·SubId 유지, 호스트 원본 분기 무간섭, 슬롯 불일치 거부·기존 값 보존
+- **EditMode** `VisibilityFaultIsolationTests` 1종(UNI-PERF-011) — 사용자 relevancy 훅이 매번 예외를 던지는 객체를 먼저 등록하고 정상 객체를 뒤에 두면, 틱이 예외를 밖으로 던지지 않고 예외 객체만 스킵(`Attempts` 1회·`VisibilitySkippedCount` 1)되며 정상 객체의 델타는 같은 틱에 전송된다. 훅을 해제하면 다음 틱에 예외 객체도 다시 평가된다. 되돌림 프로브 1/1 실패(`Builds/fix5-revert-perf.xml`).
+- **EditMode** `BaselineBufferIsolationTests` 2종(UNI-SEC-006) — 중첩 `SetOwner`(사용자 serializer 내부)가 수신자 A의 가시성 기준선 전송 중에 실행돼도 A의 배치에 다른 수신자용 엔트리가 섞이지 않고, 소유권 이전으로 기준선이 다시 전송되는 객체도 수신자별 (NetId,SubId) 중복 없이 정확히 한 번씩 들어간다(가시성 경로·소유권 경로 각 1종). 되돌림 프로브 2/2 실패(`Builds/fix5-revert-sec.xml`).
 - 기존 테스트 채널(`RecordingChannel` 등)은 배치를 엔트리로 풀어 기존 단언을 유지 — 전 테스트 회귀 없음 (EditMode 131/131·PlayMode 27/27, 2026-10-13)
 
 ## 변경 이력
@@ -51,3 +55,5 @@
 - 2026-10-26 — FR-06 유한 적체 정책(키별 최신 전체 병합·상한 강제 송신)·메인 큐 상한·수신 관측 카운터 추가·문서화
 - 2026-10-27 — AUDIT-F11: 병합 실패 폴백의 상한 우회 제거(Seq 오래된 원본 reliable 강제 배출·최신 원본 보존)·`CoalesceIntoHeld` 부분 실패 원자화(한 뷰라도 `WriteFull` 장애면 병합 무효 — owner 뷰만 실패해도 새 owner 델타 폐기 없음) 문서화·회귀 추가
 - 2026-12-01 — UNI-PERF-007/008: `DeferredDelta` 풀 재사용(`_tickActive` 이중 반환 방지)과 `SnapshotObjects(List<...>)` 오버로드·드라이버/무인자 tick 재사용 버퍼로 틱당 후보 객체와 프레임별 스냅샷 배열 할당 제거. 1,000 sub 647,168→462,848 B/틱, 1,000 객체 16,384→0 B/스냅샷. 와이어·전달 계약 불변. 0.31.1
+- 2026-12-01 — UNI-PERF-011: 사용자 relevancy·dormancy 훅 예외를 객체 단위로 격리해 한 객체의 예외가 전체 복제 틱을 중단시키지 않게 했다. `VisibilitySkippedCount`·객체당 스로틀 `LogFault` 관측 추가. 0.31.2
+- 2026-12-01 — UNI-SEC-006: `SendOwnershipBaseline`·`SendVisibilityState` 의 기준선 배치를 호출 단위로 분리해 중첩 `SetOwner`/예외 시 다른 수신자 잔여가 섞이지 않게 했다. `_baselineBatch` 전역 필드 제거. 0.31.2

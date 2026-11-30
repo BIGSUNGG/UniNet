@@ -25,6 +25,8 @@ namespace UniNet.Core.Hosting
         private static long _lastVersionMismatchLogTicks;
         private static readonly HashSet<(long ConnId, ulong NetId)> _receiverFilterFaultLogged = new();
         private static long _lastReceiverFilterFaultLogTicks;
+        private static readonly HashSet<ulong> _visibilityFaultLogged = new();
+        private static long _lastVisibilityFaultLogTicks;
 
         /// <summary>Should a ServerRpc OWNERSHIP/gate rejection be logged — first rejection per sender, plus at most one global log per 5 seconds.</summary>
         public static bool ReportServerRpcRejection(long senderConnId)
@@ -45,6 +47,10 @@ namespace UniNet.Core.Hosting
         /// </summary>
         public static bool ReportReceiverFilterFault(long connId, ulong netId)
             => ShouldLog(_receiverFilterFaultLogged, ref _lastReceiverFilterFaultLogTicks, (connId, netId));
+
+        /// <summary>UNI-PERF-011 — whether a visibility/dormancy hook fault should be logged for this object right now (first fault per netId, plus one global log per 5 seconds).</summary>
+        public static bool ReportVisibilityFault(ulong netId)
+            => ShouldLog(_visibilityFaultLogged, ref _lastVisibilityFaultLogTicks, netId);
 
         /// <summary>Sanitized, length-capped form of a client-supplied string for log output.</summary>
         public static string SanitizeLogText(string? value, int maxLength)
@@ -73,7 +79,7 @@ namespace UniNet.Core.Hosting
             }
         }
 
-        /// <summary>Test hook — rewinds every rejection-log window (ownership, rate limit, version mismatch, malformed, receiver-filter fault) so the 5-second rollover can be exercised without a sleep.</summary>
+        /// <summary>Test hook — rewinds every rejection-log window (ownership, rate limit, version mismatch, malformed, receiver-filter fault, visibility fault) so the 5-second rollover can be exercised without a sleep.</summary>
         internal static void AgeForTests(double seconds)
         {
             long delta = (long)(System.Diagnostics.Stopwatch.Frequency * seconds);
@@ -84,6 +90,7 @@ namespace UniNet.Core.Hosting
                 if (_lastVersionMismatchLogTicks != 0) _lastVersionMismatchLogTicks -= delta;
                 if (_lastMalformedServerRpcLogTicks != 0) _lastMalformedServerRpcLogTicks -= delta;
                 if (_lastReceiverFilterFaultLogTicks != 0) _lastReceiverFilterFaultLogTicks -= delta;
+                if (_lastVisibilityFaultLogTicks != 0) _lastVisibilityFaultLogTicks -= delta;
             }
         }
 
@@ -102,6 +109,8 @@ namespace UniNet.Core.Hosting
                 _lastVersionMismatchLogTicks = 0;
                 _receiverFilterFaultLogged.Clear();
                 _lastReceiverFilterFaultLogTicks = 0;
+                _visibilityFaultLogged.Clear();
+                _lastVisibilityFaultLogTicks = 0;
                 _malformedServerRpcLoggedSenders.Clear();
                 _lastRejectionLogTicks = 0;
                 _lastRateLimitLogTicks = 0;

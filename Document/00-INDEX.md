@@ -120,6 +120,8 @@
 
 ## 최근 변경 (자세한 것은 [[changelog]])
 
+- 2026-12-01 — **최종3 감사 수정 2건**: ① UNI-PERF-011 — 복제 틱의 `UpdateVisibility`/`IsNetworkDormant`(사용자 relevancy·dormancy 훅) 호출을 객체별 try/catch 로 격리해, 한 객체의 훅 예외가 전체 복제 틱을 중단시키지 않고 그 객체만 그 틱을 건너뛰게 했다. `VisibilitySkippedCount`·객체당 5초 스로틀 `LogFault` 관측 추가, 예외 객체는 다음 틱 재시도. ② UNI-SEC-006 — `SendOwnershipBaseline`·`SendVisibilityState` 의 기준선 배치를 서버 전역 `_baselineBatch` 에서 호출 단위 `BatchBuffer` 로 분리해, 사용자 serializer 의 중첩 `SetOwner`/전송 예외에서도 수신자 간 잔여가 섞이지 않게 했다. 와이어 불변. 패키지 0.31.2. [[features/replication-batching-delivery]]·[[features/connection-lifecycle]]·[[features/rpc-interest-filter]]
+
 - 2026-12-01 — **최종2 감사 수정 3건**: ① UNI-SEC-005 — 캐치업 기준선을 호출 단위 로컬 배치로 원자화(중간 예외 잔여가 다음 수신자에게 flush되지 않음)하고 `_visible`/`_everVisible` 커밋을 기준선 enqueue 후로 이동·실패 시 롤백, 동적 transform 실패 객체만 skip(`BaselineSkippedCount`)하고 나머지 catch-up 계속. ② UNI-PERF-007 — `DeferredDelta` 풀 재사용으로 후보 객체 할당 제거(1,000 sub 647,168→462,848 B/틱). ③ UNI-PERF-008 — `SnapshotObjects(List<...>)` 오버로드·드라이버 재사용 버퍼로 프레임별 배열 할당 제거(1,000 객체 16,384→0 B). 와이어 불변. 패키지 0.31.1. [[features/connection-lifecycle]]·[[features/replication-batching-delivery]]
 
 - 2026-11-30 — **L 기능 Wave 3 — 히트박스 포즈 리와인드(UNI-F03) · 입력 정지 압축(UNI-F10)**: ① `NetworkRewindHistory` 추적 개체에 위치+회전 이력을 옵트인으로 기록(깊이·간격·최대 개체 수·최대 되감기 초)하고 서버 판정 API `TryGetHistoricalPose` 를 추가 — 상한/창 초과·OFF·버퍼 없음은 false+현재 포즈 fallback, 서버 로컬 샘플이라 와이어 불변, OFF는 포즈 버퍼 미할당. ② 동일 이동 입력이 연속되면 전송을 생략하고 최대 8틱 경계에서 `holdCount` 1바이트를 덧붙인 하트비트로 압축 — 서버가 빈 큐 hold-last 스텝을 빼고 시퀀스를 재구성해 ack를 순서대로 전진, 압축/비압축 상태 해시 동일, 기본 OFF는 0.29.0과 바이트 동일. 패키지 0.30.0. [[features/hitbox-pose-rewind]]·[[features/move-input-compression]]
