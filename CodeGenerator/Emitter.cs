@@ -288,6 +288,9 @@ namespace UniNet.CodeGenerator
                 sb.AppendLine();
                 sb.AppendLine("        public override void ApplyDelta(object instance, ref global::MessageProtocol.Serialize.MessageBufferReader reader)");
                 sb.AppendLine($"            => {TypeDisplay2(m)}.__UniNetApplyIn(({TypeDisplay2(m)})instance, ref reader);");
+                sb.AppendLine();
+                sb.AppendLine("        public override void ResetState(object instance)");
+                sb.AppendLine($"            => {TypeDisplay2(m)}.__UniNetResetState(({TypeDisplay2(m)})instance);");
                 sb.AppendLine("    }");
                 sb.AppendLine();
             }

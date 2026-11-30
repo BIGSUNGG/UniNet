@@ -577,6 +577,26 @@ long misses = UniNetReference.UnresolvedCount;                            // dia
 
 Contracts: 9 bytes per non-null reference (8-byte `netId 0` sentinel for `null`, which is not counted as a miss); no new wire frame and no protocol bump (the same identity encoding spawning and `NetworkParent` use). Resolution looks in the client table, then the server table, and uses Unity's null overload — a destroyed (despawned) instance resolves to `null` **and increments `UnresolvedCount`**, never to a zombie reference. The reference must be registered on that peer before the message arrives: an unknown id, a despawned id, or a registered instance of the wrong component type all yield `null` + a counted miss (no retry). Reference **fields** diff with `ReferenceEquals` (Unity's `Equals` treats a destroyed object as equal to `null`, which would swallow the "target despawned, clear the reference" delta). Collections of references (`List<NetworkBehaviour>`) are still rejected — wrap them in a `[Message]` type. Self and cyclic references are safe: the wire holds identities, not graphs. See `Document/features/object-reference-serialization.md`.
 
+**Object pooling (v0.29.0, F07)** — opt-in reuse of prefab instances on the dynamic spawn/despawn path. Default **off**; while off the code path is the same `Instantiate`/`Destroy` as 0.28.0 and the spawn baseline bytes are identical.
+
+```csharp
+NetworkObjectPool.Enabled = true;            // default false
+NetworkObjectPool.CapacityPerPrefab = 32;    // per prefab id; 0 or negative = never keep instances
+int sleeping = NetworkObjectPool.Count(prefabId);
+NetworkObjectPool.Clear();                   // library already clears on scene load / client+server stop / domain reload
+
+public sealed partial class Projectile : NetworkBehaviour
+{
+    [Replicated] public int Damage;
+
+    protected override void OnNetworkSpawn()   { /* fires for dynamic spawns only, pool or not */ }
+    protected override void OnNetworkDespawn() { /* before deregistration — NetId/SubId/IsOwner still valid */ }
+    protected override void OnNetworkPoolReset(){ /* pool reuse only: reset your own caches/seed values */ }
+}
+```
+
+Contracts: the pool key is the prefab id, so unmarked prefabs (`NetworkSpawnable` missing / id 0) are never pooled; returns beyond `CapacityPerPrefab` are destroyed, the pool never grows. `OnNetworkSpawn`/`OnNetworkDespawn` fire for **dynamic spawns only** (scene-object registration stays callback-free) with the same count and ordering whether or not the pool is used — on reuse the instance additionally gets `OnNetworkPoolReset` first, then `OnNetworkSpawn`. A server spawn fires `OnNetworkSpawn` after registration and **before the spawn baseline is encoded**, so fields it sets travel with the spawn; despawn fires before deregistration while identity and ownership are still readable. Reuse scrubs the instance: netId/slot/generation stamps and rewind history go to zero, the policy values (`NetworkPriority`, `NetworkUpdateFrequencyHz`, `NetworkReplicationDelivery`, `NetworkCullDistance`, `NetworkDormant`, `NetworkRewindHistory`) are restored to their **first-spawn** values, and every `[Replicated]` field is reset by generated code — not by the baseline, because `OwnerOnly` fields are never sent to non-owners and `SkipOwner` fields are never sent to owners. `[Message]` fields therefore become `null` (MessageProtocol rejects null), so re-seed them in `OnNetworkPoolReset`. Ownership and the interest-filter visibility set are cleaned by the destroy path, so the new life's spawn baseline and relevance decisions rebuild them. See `Document/features/object-pooling.md`.
+
 **Lag compensation (rewind)** — opt in per behaviour; the server records a 128-sample position history ring buffer.
 
 ```csharp

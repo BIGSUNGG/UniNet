@@ -35,6 +35,7 @@
 - [[features/network-parent|network-parent]] — 네트워크 부모(계층 이동): `NetworkParent` 신원 기반 링크 복제·서버 권위 계층 변경·순환 거부·씬 전환 유지·승격 정책 (구현됨 — ADR-0061)
 - [[features/remote-apply-time-correction|remote-apply-time-correction]] — 원격 적용 시각 보정(F04): 옵션(기본 OFF)으로 원격 상태 적용 시각을 `now − RTT/2` 로 앞당김·클램프(0·0.25s 상한)·권한/소유자 제외·F05 스탬프 축 미보정 (구현됨 — ADR-0053)
 - [[features/object-reference-serialization|object-reference-serialization]] — 오브젝트 참조 직렬화(F06): `[Replicated]`·RPC 인자에 `NetworkBehaviour` 참조(파생 포함)·정체성 9바이트(NetId+SubId)·수신 해석·미해석 → null + 카운터·자기/순환 참조·바이트 불변 (구현됨 — 생성기 0.3.3)
+- [[features/object-pooling|object-pooling]] — 오브젝트 풀링(F07): 동적 스폰/디스폰 프리팹 인스턴스 재사용 옵션(기본 OFF)·프리팹별 보관 상한·씬 전환/세션 정지/도메인 리로드 정리·`OnNetworkSpawn`/`OnNetworkDespawn`/`OnNetworkPoolReset` 규약·재사용 상태 초기화 계약 (구현됨 — 생성기 0.3.4)
 
 ### examples/ — 예시 게임 문서
 

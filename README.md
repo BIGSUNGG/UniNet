@@ -54,6 +54,7 @@ Sister projects (bundled): [DS_Communication](https://github.com/BIGSUNGG/DS_Com
 - **Scenes loaded after connecting register automatically** (v0.2.1) — a `sceneLoaded` hook re-runs scene-object registration on every load (lobby → gameplay flows); re-registration is idempotent. Keep a scene-ready gate before the server targets the new scene's objects with RPCs; `SceneManager.CreateScene` does not fire `sceneLoaded` (use dynamic spawns for runtime-created scenes).
 
 - `NetworkInstantiate` / `NetworkDestroy` — spawn and destroy dynamic networked objects in one call; position/rotation and full initial state propagate to every client. Optional `configure` callback seeds private `[Replicated]` fields on the clone before it propagates.
+- **Object pooling (`NetworkObjectPool`, v0.29.0, F07)** — opt-in reuse of prefab instances on the spawn/despawn path (default **off**; off keeps the exact `Instantiate`/`Destroy` behaviour and byte-identical spawn baselines). `NetworkObjectPool.Enabled = true` pools per prefab id with a per-prefab cap (`CapacityPerPrefab`, default 32 — returns beyond the cap are destroyed), and the pool is cleared on scene transition, client/server stop and domain reload. `OnNetworkSpawn` / `OnNetworkDespawn` are new protected callbacks that fire for dynamic spawns only, with the **same count and ordering whether or not the pool is used**; on reuse the same instance additionally gets `OnNetworkPoolReset` first. Reused instances are scrubbed before the new life: identity (netId/slot/generation stamps, rewind history), the policy values as of first spawn, every `[Replicated]` field (generator-emitted reset — `OwnerOnly` fields never reach non-owners and `SkipOwner` fields never reach owners, so a baseline alone cannot clear them), and component caches through `OnNetworkPoolReset`. See [Document/features/object-pooling.md](Document/features/object-pooling.md).
 - **Explicit-owner spawn** — `NetworkInstantiate(original, ownerConnId)` spawns an object owned by a specific connection the moment it connects.
 - Automatic dynamic ownership round-robins only among approved, connected, non-scene-held participants (`CanReceiveGameData`), or stays 0 when none qualify. Explicit server-selected owners are unchanged. Ownership reassignment keeps live owners intact and reassigns only orphans (`ReassignOwnership`) — reconnections and restarts cannot steal ownership.
 - **Spawnable prefab gating (Fusion-style)** — a prefab must carry a `NetworkSpawnable` marker on its root to be spawnable; the editor stamps a prefab-GUID-hash id at save time and bakes the runtime table (`Assets/Resources/UniNet/UniNetPrefabTable.asset`) automatically. `NetworkInstantiate` rejects unmarked prefabs and runtime-created objects (warning + null). The spawn message carries the prefab id and every client instantiates **its own copy of the same prefab** — both ends must ship the prefab asset; composition mismatches are rejected (not auto-restored). Multiple prefabs per component type are allowed.
@@ -248,6 +249,34 @@ var avatar = UniNetManager.NetworkInstantiate(_avatarPrefab,
 // Spawn for a specific connection, the moment it connects:
 var token = UniNetManager.NetworkInstantiate(_avatarPrefab, connId);   // explicit owner: UniNetManager's overload (Net does not expose ownerConnId)
 ```
+
+### Object pooling (optional)
+
+```csharp
+// Opt in once at startup. Default is off — nothing below changes behaviour when it stays off.
+NetworkObjectPool.Enabled = true;
+NetworkObjectPool.CapacityPerPrefab = 32;      // per prefab id; 0 disables pooling for it
+
+// The spawn/despawn path does the rest: NetworkInstantiate / NetworkDestroy (server) and the
+// spawn/despawn messages (client) reuse instances instead of Instantiate/Destroy.
+
+public sealed partial class Projectile : NetworkBehaviour
+{
+    [Replicated] public int Damage;              // cleared to default on reuse
+    private float _spawnedAt;                    // plain C# field — the library cannot know about it
+
+    protected override void OnNetworkPoolReset() // fires only when the instance comes from the pool
+    {
+        Damage = 0;                              // or reset in OnNetworkSpawn, which always fires
+        _spawnedAt = 0f;
+    }
+}
+
+// [Message] fields become null on reset (MessageProtocol rejects null), so re-seed them in the hook:
+protected override void OnNetworkPoolReset() => _ackState = new UniNetBlobEnvelope { Data = new byte[0] };
+```
+
+`OnNetworkSpawn` runs after registration and **before the spawn baseline is encoded**, so values it sets travel with the spawn. `OnNetworkDespawn` runs before deregistration, while `NetId`, `SubId` and `IsOwner` are still valid.
 
 ### Multiple network behaviours on one object
 

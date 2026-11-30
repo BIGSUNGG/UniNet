@@ -378,6 +378,16 @@ sb.AppendLine("        }");
                     sb.AppendLine($"            var r = new {Reader}(delta);");
                     sb.AppendLine("            __UniNetApplyIn(o, ref r);");
                     sb.AppendLine("        }");
+                    sb.AppendLine();
+                    // UNI-F07 — pooled reuse: back to "freshly instantiated" values. A value left over from the previous life
+                    // would otherwise survive whenever the new life's baseline does not carry that field (OwnerOnly seen by a
+                    // non-owner, SkipOwner seen by the owner) — a state leak the wire cannot repair.
+                    sb.AppendLine($"        internal static void __UniNetResetState({m.Name} o)");
+                    sb.AppendLine("        {");
+                    foreach (var f in m.ReplicatedFields)
+                        sb.AppendLine($"            o.{f.Name} = {ResetValue(f)};");
+                    sb.AppendLine("            o.__uninetSeen = null;   // re-seeded by InitClientSnapshot/InitSnapshot on the next life");
+                    sb.AppendLine("        }");
 
                     foreach (var f in m.ReplicatedFields)
                         if (f.IsCollection)
@@ -399,5 +409,13 @@ sb.AppendLine("        }");
                     ? KeywordOrGlobal(f.ElementType!) + "[]"
                     : "global::System.Collections.Generic.List<" + KeywordOrGlobal(f.ElementType!) + ">")
                 : KeywordOrGlobal(f.Type);
+
+        /// <summary>UNI-F07 reset value — an empty collection (a fresh instantiate's inline initializer shape) or the type default.</summary>
+        static string ResetValue(FieldModel f)
+            => f.IsArray
+                ? "global::System.Array.Empty<" + KeywordOrGlobal(f.ElementType!) + ">()"
+                : f.IsCollection
+                    ? "new global::System.Collections.Generic.List<" + KeywordOrGlobal(f.ElementType!) + ">()"
+                    : "default";
     }
 }

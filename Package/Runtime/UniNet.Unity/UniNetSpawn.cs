@@ -62,7 +62,7 @@ namespace UniNet.Unity
                 Debug.LogError($"[UniNet] 스폰 실패 — 알 수 없는 프리팹 아이디 {prefabId} (netId={netId}) — 이 빌드에 해당 spawnable 프리팹이 없다 (미마킹·버전 어긋남)");
                 return;
             }
-            var spawned = Object.Instantiate(prefab, new Vector3(px, py, pz), new Quaternion(qx, qy, qz, qw));
+            var spawned = NetworkObjectPool.Acquire(prefabId, prefab, new Vector3(px, py, pz), new Quaternion(qx, qy, qz, qw));
             var primary = spawned.GetComponent<NetworkBehaviour>();
             if (primary == null)
             {
@@ -96,6 +96,9 @@ namespace UniNet.Unity
                     handler.ApplyDelta(comps[i], ref reader);   // full state — includes InitialOnly; raises RepNotify (local initial values)
                 }
             }
+
+            // F07 — the spawn callback sees the finished object: registration marks, baseline applied (contract shared with the server path).
+            for (byte i = 0; i < comps.Length; i++) comps[i].NotifyNetworkSpawn();
         }
 
         /// <summary>
@@ -142,11 +145,20 @@ namespace UniNet.Unity
             if (client == null) return;
 
             var comps = client.Get(netId);
+            if (comps != null && comps.Length > 0 && comps[0] is NetworkBehaviour primary && primary != null)
+            {
+                // F07 — despawn callback while the registration is still intact (NetId/ownership valid), then teardown.
+                // The host instance is a server original: the server already ran the despawn callback and destroyed it.
+                if (!primary.IsServer)
+                    for (int i = 0; i < comps.Length; i++)
+                        if (comps[i] is NetworkBehaviour nb0 && nb0 != null)
+                            nb0.NotifyNetworkDespawn();
+            }
             client.Unregister(netId);
             if (comps != null && comps.Length > 0 && comps[0] is NetworkBehaviour nb && nb != null)   // host: the server side already destroyed locally — skip the destroy, just unregister
             {
-                if (Application.isPlaying) Object.Destroy(nb.gameObject);
-                else Object.DestroyImmediate(nb.gameObject);   // edit mode (batch validation) — Destroy is not allowed there
+                var prefabId = nb.GetComponent<NetworkSpawnable>()?.PrefabId ?? 0UL;
+                if (!NetworkObjectPool.Release(prefabId, nb.gameObject)) DestroyObject(nb.gameObject);
             }
         }
 

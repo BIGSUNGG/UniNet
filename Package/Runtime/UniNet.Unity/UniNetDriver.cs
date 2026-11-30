@@ -59,6 +59,10 @@ namespace UniNet.Unity
             // (ck-darkness 3-EXE verification, 2026-10-08). The queue drains from a clean driver Update next frame.
             UniNetEnvironment.QueueOnMain(() =>
             {
+                // F07 — a scene transition ends the previous scene's pooled instances: their prefab may not exist in the new
+                // scene's context and their inactive bodies would linger for the whole session. Dropped before registration
+                // so the fresh scene is the only thing being collected.
+                NetworkObjectPool.Clear();
                 int server = NetworkBehaviour.RegisterAllToServer();
                 int client = NetworkBehaviour.RegisterAllToClient();
                 if (server > 0 || client > 0)

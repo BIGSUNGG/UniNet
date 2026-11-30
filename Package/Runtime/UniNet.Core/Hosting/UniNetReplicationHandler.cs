@@ -35,5 +35,13 @@ namespace UniNet.Core.Hosting
 
         /// <summary>Client — applies a delta and invokes the declared RepNotify (previous value) on the main thread.</summary>
         public abstract void ApplyDelta(object instance, ref MessageBufferReader reader);
+
+        /// <summary>
+        /// UNI-F07 — resets every replicated field to its default (collections to empty) so a pooled instance starts the next
+        /// life without the previous life's values, which the new spawn baseline cannot always carry (OwnerOnly seen by a
+        /// non-owner, SkipOwner seen by the owner). The generated handlers override this; a hand-written handler whose type
+        /// can be pooled must override it as well.
+        /// </summary>
+        public virtual void ResetState(object instance) { }
     }
 }

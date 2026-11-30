@@ -156,6 +156,48 @@ namespace UniNet.Unity
         }
 
         /// <summary>
+        /// F07 — a pooled reuse skips Awake (it runs once per instance), so everything Awake seeded and every per-life cache
+        /// is rebuilt here: the delivery policy, the replicated pose seed from the (already repositioned) transform, the ack
+        /// envelope (the only Message-typed field — the generator reset set it to null, which the wire writer rejects), the
+        /// prediction/ownership stream state and all interpolation buffers. Without this, a reused instance would render the
+        /// previous life's samples and replicate the previous life's position.
+        /// </summary>
+        protected override void OnNetworkPoolReset()
+        {
+            NetworkReplicationDelivery = Delivery.Unreliable;   // the Awake policy for this component, re-applied after the generator reset
+
+            var p = transform.position;
+            _px = p.x; _py = p.y; _pz = p.z;
+            _predX = p.x; _predY = p.y; _predZ = p.z;
+            _prevPredX = _predX; _prevPredY = _predY; _prevPredZ = _predZ;
+            var r = transform.rotation;
+            _rx = r.x; _ry = r.y; _rz = r.z; _rw = r.w;
+            var s = transform.localScale;
+            _sx = s.x; _sy = s.y; _sz = s.z;
+
+            _ackState = new UniNetBlobEnvelope { Data = new byte[0] };
+            _accumulator = 0f;
+            _clientSeq = 0;
+            _clientEpoch = 0;
+            _prevGate = true;
+            _watchedOwner = 0;
+            _epochMismatches = 0;
+
+            _bufX.Clear(); _bufY.Clear(); _bufZ.Clear(); _bufRot.Clear();
+            _hasSeen = false;
+            _rotPending = false;
+            _hasSeenRot = false;
+            _rotPendingTime = 0;
+            _stampedAxis = false;
+            _seenRot = default;
+            _rotDispEma = 0f;
+            _seenX = 0f; _seenY = 0f; _seenZ = 0f;
+            _dispEmaX = 0f; _dispEmaY = 0f; _dispEmaZ = 0f;
+            _lastSampleAt = 0;
+            _arrivalGapEma = 0.05;
+        }
+
+        /// <summary>
         /// Server-only — sets the networked position; it replicates to all clients on the next tick (the transform
         /// updates immediately too). A teleport/respawn resets the movement simulation state (a jump arc must not
         /// resume at the destination) — the owner re-anchors on receipt.

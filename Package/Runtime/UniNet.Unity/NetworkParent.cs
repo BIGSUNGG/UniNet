@@ -75,6 +75,22 @@ namespace UniNet.Unity
             _lrw = r.w;
         }
 
+        /// <summary>F07 — pooled reuse skips Awake: drop the resolved links and re-seed the replicated local rotation (a zero
+        /// quaternion from the generator reset is not a valid rotation). The parent identity itself is server state and stays
+        /// unset until the new life's baseline arrives.</summary>
+        protected override void OnNetworkPoolReset()
+        {
+            _serverParent = null;
+            _resolvedParent = null;
+            _resolvedNetId = 0;
+            _resolvedSubId = 0;
+            var r = transform.localRotation;
+            _lrx = r.x;
+            _lry = r.y;
+            _lrz = r.z;
+            _lrw = r.w;
+        }
+
         /// <summary>
         /// Attaches this object to <paramref name="parent"/>, keeping its current world pose.
         /// Server-only. Rejects null, self, and any parent that is this object's descendant (cycle).

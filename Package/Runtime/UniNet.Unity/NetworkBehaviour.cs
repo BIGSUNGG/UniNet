@@ -140,9 +140,101 @@ namespace UniNet.Unity
             return true;
         }
 
+        // ---- UNI-F07 — network lifecycle callbacks and pooled reuse ----
+
+        private bool _networkSpawned;   // local spawn edge guard — one OnNetworkSpawn per life, OnNetworkDespawn only after it
+
+        // Per-instance policy values observed at the FIRST spawn (Awake/configure/inspector already applied). A pooled reuse
+        // restores these, so an object that changed its cull distance or priority during a previous life does not inherit it.
+        private bool _policyBaselineCaptured;
+        private float _basePriority = 1f;
+        private float _baseFrequencyHz = 30f;
+        private Delivery _baseDelivery = Delivery.ReliableOrdered;
+        private float _baseCullDistance;
+        private bool _baseDormant;
+        private bool _baseRewindHistory;
+
+        /// <summary>
+        /// Called once when this component's object becomes a live networked object on this end — server: right after
+        /// registration and BEFORE the spawn message goes out (state set here is in the spawn payload); client: after the
+        /// spawn baseline was applied. The dynamic spawn/despawn path only (prefab instances); scene objects register
+        /// without it. Fires identically whether or not <see cref="NetworkObjectPool"/> is enabled.
+        /// </summary>
+        protected virtual void OnNetworkSpawn() { }
+
+        /// <summary>
+        /// Called once when this object's network life ends on this end — still registered (NetId and ownership are valid),
+        /// before the registration is torn down and the instance is destroyed or returned to the pool. Fires identically
+        /// whether or not <see cref="NetworkObjectPool"/> is enabled, so reset game state here and not in OnDestroy.
+        /// </summary>
+        protected virtual void OnNetworkDespawn() { }
+
+        /// <summary>
+        /// Called during a pooled reuse, after every replicated field was reset to its default and before the new spawn
+        /// state is applied/registered. Framework components re-seed the values a fresh <c>Instantiate</c> would have
+        /// produced (NetworkTransform's pose seed, NetworkParent's local rotation); game components should reset anything
+        /// that is NOT a [Replicated] field here or in <see cref="OnNetworkSpawn"/>.
+        /// </summary>
+        protected virtual void OnNetworkPoolReset() { }
+
+        internal void NotifyNetworkSpawn()
+        {
+            if (_networkSpawned) return;
+            _networkSpawned = true;
+            OnNetworkSpawn();
+        }
+
+        internal void NotifyNetworkDespawn()
+        {
+            if (!_networkSpawned) return;
+            _networkSpawned = false;
+            OnNetworkDespawn();
+        }
+
+        /// <summary>
+        /// Resets this component to "freshly instantiated" before a pooled instance is reused (UNI-F07 reset contract):
+        /// identity/registration marks, per-instance replication policy, rewind history, and every [Replicated] field
+        /// (default; collections empty) — so no value, ownership-conditional field or interned cache survives from the
+        /// previous life. The new life's spawn baseline, ownership notices and registration fill them in again.
+        /// </summary>
+        internal void ResetForPoolReuse()
+        {
+            _netId = 0;
+            _netIdComputed = false;
+            _netIdIsDynamic = false;
+            _subId = 0;
+            _registeredServerGen = 0;
+            _registeredClientGen = 0;
+            _rewindHistory = null;
+            _networkSpawned = false;
+
+            if (_policyBaselineCaptured)
+            {
+                NetworkPriority = _basePriority;
+                NetworkUpdateFrequencyHz = _baseFrequencyHz;
+                NetworkReplicationDelivery = _baseDelivery;
+                NetworkCullDistance = _baseCullDistance;
+                NetworkDormant = _baseDormant;
+                NetworkRewindHistory = _baseRewindHistory;
+            }
+
+            UniNetTypeRegistry.Find(GetType())?.ResetState(this);
+            OnNetworkPoolReset();
+        }
+
         /// <summary>Dynamic spawn — injects the server-assigned netId (preempts path-hash computation).</summary>
         internal void AssignNetId(ulong netId)
         {
+            if (!_policyBaselineCaptured)   // first spawn = after Awake/configure — the instance's own policy defaults
+            {
+                _policyBaselineCaptured = true;
+                _basePriority = NetworkPriority;
+                _baseFrequencyHz = NetworkUpdateFrequencyHz;
+                _baseDelivery = NetworkReplicationDelivery;
+                _baseCullDistance = NetworkCullDistance;
+                _baseDormant = NetworkDormant;
+                _baseRewindHistory = NetworkRewindHistory;
+            }
             _netId = netId;
             _netIdComputed = true;
             _netIdIsDynamic = true;

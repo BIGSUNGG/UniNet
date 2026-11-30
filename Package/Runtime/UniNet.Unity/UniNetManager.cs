@@ -231,6 +231,7 @@ namespace UniNet.Unity
             var factory = RequireFactory();
             UniNetDriver.Ensure();
             SweepClientDynamicSpawns();   // F06 — purge the PREVIOUS client generation's dynamic mirrors BEFORE the swap: a leftover mirror keeps its cached dynamic netId, is skipped by the fresh generation's scene registration, and a catch-up spawn of a recycled id would instantiate a second live instance beside the stale one
+            NetworkObjectPool.Clear();   // F07 — pooled instances belong to the session that despawned them
             var prevToken = UniNetEnvironment.Client?.SessionToken ?? string.Empty;
             UniNetEnvironment.SetClient(new NetworkClient());
             UniNetEnvironment.Client.SessionToken = prevToken;   // ADR-0034 — carry for reattach (empty = fresh session)
@@ -325,6 +326,7 @@ namespace UniNet.Unity
             UniNetEnvironment.SetClientSender(null);
             UniNetEnvironment.SetClient(null);
             SweepClientDynamicSpawns();   // F06 — client-role teardown: mirrors only; the host's live server originals survive until ServerStop
+            NetworkObjectPool.Clear();   // F07 — no pooled instance outlives the session that owned it
             if (sender is global::DRPC.Shared.Network.HubBase hub)
             {
                 // REC-002 — announce BEFORE the close (payload empty: identity rides the channel). UniNetSend is
@@ -391,7 +393,10 @@ namespace UniNet.Unity
             // Gated on "this call actually stopped something" (r26 I-1): a client-only process calling
             // ServerStopAsync must not have its mirrors destroyed by a server-lifecycle sweep.
             if (server != null || handle != null)
+            {
                 SweepDynamicSpawns();
+                NetworkObjectPool.Clear();   // F07 — server stop ends the session whose despawns fed the pool
+            }
         }
 
         /// <summary>Stops the dedicated server synchronously — for paths that cannot await (e.g. right before application quit). Same cleanup and gate as ServerStopAsync via synchronous Dispose — idempotent, and a client-only process keeps its dynamic mirrors.</summary>
@@ -406,7 +411,10 @@ namespace UniNet.Unity
             // Same gate as ServerStopAsync (r26 I-1): only a call that actually stopped a server may sweep —
             // a client-only process must keep its dynamic mirrors (documented stop contract: no-op when not listening).
             if (server != null || handle != null)
+            {
                 SweepDynamicSpawns();
+                NetworkObjectPool.Clear();   // F07 — server stop ends the session whose despawns fed the pool
+            }
         }
 
         /// <summary>Stops the host (server + client) — ClientStop + ServerStopAsync. Use HostStop on synchronous paths.</summary>
@@ -516,7 +524,7 @@ namespace UniNet.Unity
                 return null;
             }
 
-            var instance = UnityEngine.Object.Instantiate(original, position, rotation);
+            var instance = NetworkObjectPool.Acquire(marker.PrefabId, original, position, rotation);
             configure?.Invoke(instance);
             var instComps = instance.GetComponents<NetworkBehaviour>();
             if (instComps.Length > byte.MaxValue)
@@ -534,6 +542,8 @@ namespace UniNet.Unity
                 instComps[i].AssignSubId(i);
                 instComps[i].MarkServerRegistered();
             }
+            // F07 — spawn callback BEFORE the spawn message: state set here is what the clients receive in the baseline.
+            for (byte i = 0; i < instComps.Length; i++) instComps[i].NotifyNetworkSpawn();
             server.BroadcastSpawn(netId);
             return instance;
         }
@@ -549,8 +559,14 @@ namespace UniNet.Unity
                 return;
             }
 
+            var comps = instance.GetComponents<NetworkBehaviour>();
+            for (int i = 0; i < comps.Length; i++) comps[i].NotifyNetworkDespawn();   // F07 — still registered: NetId/ownership valid
             server.DestroyObject(nb.NetId);
-            UnityEngine.Object.Destroy(instance);
+            if (!NetworkObjectPool.Release(instance.GetComponent<NetworkSpawnable>()?.PrefabId ?? 0UL, instance))
+            {
+                if (Application.isPlaying) UnityEngine.Object.Destroy(instance);
+                else UnityEngine.Object.DestroyImmediate(instance);   // edit mode (batch validation) — Destroy is not allowed there
+            }
         }
 
         /// <summary>
