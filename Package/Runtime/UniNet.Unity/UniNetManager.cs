@@ -50,6 +50,12 @@ namespace UniNet.Unity
         public static NetworkProfilerOptions NetworkProfiler => NetworkProfiling.Options;
 
         /// <summary>
+        /// F03 — hitbox pose rewind settings (<see cref="UniNetHitboxHistory"/>). Default OFF: no pose buffers and no
+        /// per-tick pose reads. Enable before the session starts; the driver and NetworkBehaviour read the options live.
+        /// </summary>
+        public static HitboxHistoryOptions HitboxHistory => UniNetHitboxHistory.Options;
+
+        /// <summary>
         /// Client session-ended event — raised on the main thread when the session ends remotely, with the
         /// application-level reason (ADR-0027): Kicked (server DisconnectClient), ServerShutdown (server stop),
         /// or ConnectionLost (no notice — network loss/timeout, or a best-effort notice lost with the connection).

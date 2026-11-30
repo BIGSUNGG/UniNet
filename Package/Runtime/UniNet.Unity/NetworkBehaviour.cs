@@ -112,11 +112,18 @@ namespace UniNet.Unity
         public bool NetworkRewindHistory { get; set; }
 
         private PositionHistory _rewindHistory;
+        private PoseHistory _poseHistory;
 
         internal PositionHistory RewindHistory => _rewindHistory ??= new PositionHistory(128, 1.0 / 60.0);   // 60 Hz sampling — 128 samples ≈ 2.1 s window (frame-rate independent)
 
         /// <summary>Test observer — number of position samples recorded so far.</summary>
         internal int RewindSampleCount => _rewindHistory?.SampleCount ?? 0;
+
+        /// <summary>Test observer — number of full-pose samples recorded so far (F03).</summary>
+        internal int PoseSampleCount => _poseHistory?.SampleCount ?? 0;
+
+        /// <summary>True once a pose buffer was allocated for this object (F03).</summary>
+        internal bool HasPoseHistory => _poseHistory != null;
 
         /// <summary>Called from the driver's server tick — records a position sample in server-domain time (only when NetworkRewindHistory is true).</summary>
         internal void RecordRewindSample(double serverTime)
@@ -126,17 +133,65 @@ namespace UniNet.Unity
         }
 
         /// <summary>
+        /// F03 — records a full pose (position + rotation) when <see cref="UniNetHitboxHistory.Options"/> is enabled.
+        /// The buffer is allocated lazily on the first record; <paramref name="slots"/> is the remaining object budget
+        /// (the driver pre-counts tracked objects and passes <c>MaxObjects − alreadyAllocated</c>). An object that already
+        /// has a buffer keeps recording even when the budget is exhausted, so lowering the option mid-session never
+        /// tears down a live buffer.
+        /// </summary>
+        internal void RecordHitboxSample(double serverTime, ref int slots)
+        {
+            if (_poseHistory == null)
+            {
+                if (slots <= 0) return;
+                var o = UniNetHitboxHistory.Options;
+                _poseHistory = new PoseHistory(System.Math.Min(512, System.Math.Max(2, o.Depth)), System.Math.Max(0.0, o.SampleIntervalSeconds));
+                slots--;
+            }
+            var p = transform.position;
+            var r = transform.rotation;
+            _poseHistory.Record(serverTime, p.x, p.y, p.z, r.x, r.y, r.z, r.w);
+        }
+
+        /// <summary>
         /// Server-only — queries the position at a past serverTime (UniNetTime domain) for lag-compensation rewind.
         /// Objects without recorded history return the current transform position (not rewind-tracked — caller's contract).
+        /// With F03 pose history enabled, the pose buffer's position is the source (it covers the same tick samples).
         /// </summary>
         public bool GetHistoryPosition(double serverTime, out float x, out float y, out float z)
         {
+            if (IsServer && UniNetHitboxHistory.Options.Enabled && _poseHistory != null
+                && _poseHistory.Sample(serverTime, out x, out y, out z, out _, out _, out _, out _))
+                return true;
             if (IsServer && _rewindHistory != null && _rewindHistory.Sample(serverTime, out x, out y, out z))
                 return true;
             var p = transform.position;
             x = p.x;
             y = p.y;
             z = p.z;
+            return true;
+        }
+
+        /// <summary>
+        /// F03 — server-only historical pose for hitbox rewind. <paramref name="serverTime"/> is the request instant
+        /// the game computes (client shot time − RTT/2 − interpolation delay, clamped by the caller). Returns false and
+        /// fills the CURRENT transform pose when: the option is off, no pose buffer exists, the query is older than
+        /// <see cref="HitboxHistoryOptions.MaxRewindSeconds"/> (age cap), or the query predates the buffer window. The
+        /// caller therefore always has a usable pose and can distinguish a real rewind by the return value. Future
+        /// timestamps hold the latest sample (same end-value contract as <see cref="GetHistoryPosition"/>).
+        /// </summary>
+        public bool TryGetHistoricalPose(double serverTime, out Vector3 position, out Quaternion rotation)
+        {
+            position = transform.position;
+            rotation = transform.rotation;
+            if (!IsServer || !UniNetHitboxHistory.Options.Enabled || _poseHistory == null) return false;
+            double maxRewind = UniNetHitboxHistory.Options.MaxRewindSeconds;
+            if (maxRewind > 0.0 && serverTime < UniNetTime.Now - maxRewind) return false;
+            if (!_poseHistory.TryGetOldestTime(out double oldest) || serverTime < oldest) return false;
+            if (!_poseHistory.Sample(serverTime, out float x, out float y, out float z,
+                                     out float rx, out float ry, out float rz, out float rw)) return false;
+            position = new Vector3(x, y, z);
+            rotation = new Quaternion(rx, ry, rz, rw);
             return true;
         }
 
@@ -206,6 +261,7 @@ namespace UniNet.Unity
             _registeredServerGen = 0;
             _registeredClientGen = 0;
             _rewindHistory = null;
+            _poseHistory = null;
             _networkSpawned = false;
 
             if (_policyBaselineCaptured)
