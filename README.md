@@ -86,7 +86,8 @@ Sister projects (bundled): [DS_Communication](https://github.com/BIGSUNGG/DS_Com
 - **`SnapshotBuffer<T>`** — client interpolation buffer; render remote objects at `Now − InterpolationDelay` (default 0.12 s) so network jitter never reaches the screen.
 - **Snapshot tick stamps (opt-in, v0.28.0)** — set `UniNetEnvironment.Server.StampSnapshotTime = true` (or the server instance's `NetworkServer.StampSnapshotTime`) and every replication batch carries the server send time as an 8-byte trailer, which the generated receiver exposes to `NetworkTransform` as a **server-time axis** (`UniNetSnapshotClock`) instead of arrival time. Two snapshots 100 ms apart then interpolate on their real spacing regardless of jitter, and a late reliable baseline cannot poison the axis. The trailer is append-only and existing decoders stop after the entry count, so an updated server and an old client coexist with no protocol bump; the option defaults to **off** (wire byte-identical). See [Document/features/snapshot-tick-interpolation.md](Document/features/snapshot-tick-interpolation.md) and ADR-0060.
 - **Remote apply-time correction (opt-in, v0.29.0)** — a state that arrives now was produced one-way delay ago. Set `UniNetTime.CorrectRemoteApplyTime = true` and a remote object's arrival-axis sample is buffered at `Now − RTT/2` instead of `Now`, so `NetworkTransform`'s render instant sits `RTT/2` closer to the production time. The RTT is the existing ping EMA (`NetworkClient.RoundTripTimeMs`) — no new instrumentation — and the correction is clamped: never negative (`-1`/NaN/infinity/unknown → 0), never above `UniNetTime.MaxRemoteApplyCorrectionSeconds` (default 0.25 s = 500 ms RTT; `0` disables). Authority instances and the predicting owner never enter this path (their state is local, so nothing self-drags or oscillates), and a server-stamped sample (snapshot tick stamps above) is **never** corrected — the stamp already is the production time, so correcting it would subtract the delay twice. Defaults to **off**: timing, bytes and public API are unchanged. See [Document/features/remote-apply-time-correction.md](Document/features/remote-apply-time-correction.md) and ADR-0053.
-- **Lag compensation** — opt in with `NetworkRewindHistory = true`; the server records position history, and hit-scan logic queries `GetHistoryPosition(serverTime)` against the shooter's (clamped) aim time.
+- **Move input compression (opt-in, v0.30.0)** — a standing-still owner currently resends the same move input every fixed step. Set `UniNetManager.MoveInputCompression.Enabled = true` and the owner still simulates every step but sends only when the input bytes change, plus a heartbeat every `MaxHoldTicks` (1..8, default 8 = the server queue capacity) carrying a 1-byte `holdCount`. The server reconstructs the skipped sequence numbers (subtracting steps it already simulated with hold-last), so acks advance in order and rollback converges; if the server is ahead, it adopts immediately and jumps the ack. The compressed heartbeat is an append-only `8+L` → `9+L` layout, so an uncompressed stream stays byte-identical to 0.29.0. Bandwidth while holding still (60 Hz, 8-byte payload): 960 B/s → 127.5 B/s (~87%). Same input sequence ⇒ same state bytes and position with or without compression. Defaults to **off**; do not combine with `inputExpirySteps` (the server falls back to the legacy path). See [Document/features/move-input-compression.md](Document/features/move-input-compression.md).
+- **Lag compensation** — opt in with `NetworkRewindHistory = true`; the server records position history, and hit-scan logic queries `GetHistoryPosition(serverTime)` against the shooter's (clamped) aim time. For a full pose (position **and** rotation), enable `UniNetManager.HitboxHistory.Enabled` and query `TryGetHistoricalPose(serverTime, out position, out rotation)`; the history depth, sample interval, object budget and maximum rewind are configurable, and an out-of-window query returns `false` with the current pose as a fallback instead of rejecting the shot.
 - **Grid visibility** — `SetVisibilityGrid(cellSize, radius)` spatially pre-filters objects with a cull distance set for large worlds (RepGraph-style); objects without `NetworkCullDistance` stay always relevant in every mode.
 
 ### Connection lifecycle & shutdown
@@ -393,6 +394,38 @@ public sealed partial class Player : NetworkBehaviour
 // (spatial pre-filter for objects with NetworkCullDistance > 0; cull=0 objects stay always relevant):
 server.SetVisibilityGrid(10f, 30f);
 ```
+
+### Pose rewind for hitboxes (position + rotation, opt-in)
+
+```csharp
+// Server bootstrap — full-pose history for lag-compensated hit tests (default OFF).
+UniNetManager.HitboxHistory.Enabled = true;
+UniNetManager.HitboxHistory.Depth = 64;                    // samples per object
+UniNetManager.HitboxHistory.SampleIntervalSeconds = 1.0 / 60.0;
+UniNetManager.HitboxHistory.MaxObjects = 64;               // recording budget per tick
+UniNetManager.HitboxHistory.MaxRewindSeconds = 0.25;       // older requests fall back to current pose
+
+// Server hit test — the game computes the request instant (client shot time − RTT/2 − interpolation delay).
+private void RpcFire_Implementation(float dirX, float dirY, double hitTime)
+{
+    double t = Math.Clamp(hitTime, UniNetTime.Now - 0.25, UniNetTime.Now);   // trust-boundary clamp
+    foreach (var target in FindTargets())
+    {
+        if (!target.TryGetHistoricalPose(t, out var pos, out var rot))
+        {
+            // Out of the rewind window / history not recorded: approximate with the current pose.
+            pos = target.transform.position;
+            rot = target.transform.rotation;
+        }
+        if (HitTest(dirX, dirY, pos, rot)) { target.ApplyDamage(); break; }
+    }
+}
+```
+
+- History is recorded on the **server only** from the behaviour's transform, so the wire is unchanged. Enable `NetworkRewindHistory` on each target; the driver samples it every tick within the `MaxObjects` budget.
+- With the option **off**, no `PoseHistory` is allocated and the tick path is the same as v0.29.0 (position-only rewind, if `NetworkRewindHistory` is set).
+- Memory: 36 B per sample (about 40 B with the ring slot), so depth 64 ≈ 2.5 KiB per object and 64 objects ≈ 160 KiB. CPU: one transform read + one ring write per tracked object per sample interval (64 objects at 60 Hz ≈ 3,840 records/s); zero when off.
+- A child hitbox with its own collider needs its own `NetworkBehaviour` (with `NetworkRewindHistory = true`) — the history records that component's transform, not the collider shape, scale or child hierarchy. See [Document/features/hitbox-pose-rewind.md](Document/features/hitbox-pose-rewind.md).
 
 ### Network parenting (hierarchy)
 

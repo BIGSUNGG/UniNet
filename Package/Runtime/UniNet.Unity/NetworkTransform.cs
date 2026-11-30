@@ -100,6 +100,7 @@ namespace UniNet.Unity
         private long _epochMismatches;   // server — inputs dropped because their embedded epoch is stale (MOV-001 observability)
         private NetworkClient _subscribedClient;   // client instance currently subscribed for ownership notices (replaced on reconnect)
         private readonly UniNetBlobEnvelope _env = new UniNetBlobEnvelope();   // reused wire envelope — the payload array it references is swapped per send (encode is synchronous)
+        private readonly MoveInputSendGate _moveInputGate = new MoveInputSendGate();   // F10 — off by default; the gate is only touched when compression is enabled
 
         private readonly SnapshotBuffer<float> _bufX = new(32, LerpF);
         private readonly SnapshotBuffer<float> _bufY = new(32, LerpF);
@@ -179,6 +180,7 @@ namespace UniNet.Unity
             _accumulator = 0f;
             _clientSeq = 0;
             _clientEpoch = 0;
+            _moveInputGate.Reset();   // F10 — a reused/pooled stream must not inherit the previous life's hold run
             _prevGate = true;
             _watchedOwner = 0;
             _epochMismatches = 0;
@@ -332,7 +334,13 @@ namespace UniNet.Unity
                     _prevPredX = _predX; _prevPredY = _predY; _prevPredZ = _predZ;
                     uint seq = ++_clientSeq;
                     byte[] payload = sim.PredictStep(seq, ref _predX, ref _predY, ref _predZ);
-                    _env.Data = EncodeMoveInput(_clientEpoch, payload);   // MOV-01 — epoch-prefixed envelope payload
+                    int holdCount = 1;
+                    if (UniNetMoveInputCompression.Options.Enabled
+                        && !_moveInputGate.ShouldSend(payload, UniNetMoveInputCompression.Options.MaxHoldTicks, out holdCount))
+                        continue;   // F10 — identical input held: the step was simulated, only the message is suppressed
+                    _env.Data = holdCount > 1
+                        ? EncodeMoveInputCompressed(_clientEpoch, payload, holdCount)
+                        : EncodeMoveInput(_clientEpoch, payload);   // MOV-01 — epoch-prefixed envelope payload; unchanged bytes unless a heartbeat compresses a run
                     RpcSubmitMove(seq, _env);
                 }
             }
@@ -665,6 +673,7 @@ namespace UniNet.Unity
         {
             _clientSeq = 0;
             _accumulator = 0f;
+            _moveInputGate.Reset();   // F10 — a new tenure sends its first step even when the input matches the old stream
             _predX = _px; _predY = _py; _predZ = _pz;
             _prevPredX = _predX; _prevPredY = _predY; _prevPredZ = _predZ;
             Simulation?.ResetOwnershipStream();
@@ -703,11 +712,24 @@ namespace UniNet.Unity
             return data;
         }
 
+        /// <summary>F10 — same envelope with one trailing hold-count byte (1..255 steps represented). Only sent for a
+        /// same-input heartbeat (count &gt; 1); a changed input keeps the original 8+len layout, so the wire is byte-identical
+        /// whenever compression has nothing to compress.</summary>
+        private static byte[] EncodeMoveInputCompressed(uint epoch, byte[] input, int holdCount)
+        {
+            var data = new byte[9 + input.Length];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(0, 4), epoch);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(4, 4), input.Length);
+            Buffer.BlockCopy(input, 0, data, 8, input.Length);
+            data[8 + input.Length] = (byte)(holdCount < 1 ? 1 : holdCount > 255 ? 255 : holdCount);
+            return data;
+        }
+
         private Task<bool> RpcSubmitMove_Validate(uint seq, UniNetBlobEnvelope envelope)
             => Task.FromResult(Simulation != null
                                && envelope != null
                                && envelope.Data != null
-                               && envelope.Data.Length <= sizeof(uint) + sizeof(int) + Simulation.InputCapacityBytes);   // envelope prefix overhead (epoch + length); the input payload itself is capped again at adoption
+                               && envelope.Data.Length <= sizeof(uint) + sizeof(int) + Simulation.InputCapacityBytes + 1);   // envelope prefix overhead (epoch + length + optional F10 hold-count byte); the input payload itself is capped again at adoption
 
         private void RpcSubmitMove_Implementation(uint seq, UniNetBlobEnvelope envelope)
         {
@@ -716,16 +738,30 @@ namespace UniNet.Unity
             if (sim == null || data == null) return;
             uint epoch;
             System.ReadOnlySpan<byte> input;
+            int holdCount = 0;
             try
             {
                 var r = new MessageProtocol.Serialize.MessageBufferReader(data);
                 epoch = r.ReadUInt32();
                 int inputLength = r.ReadInt32();
-                int inputOffset = data.Length - r.Remaining;
+                int remaining = r.Remaining;
+                int inputOffset = data.Length - remaining;
                 // PERF-002 — hand the simulation a view of the envelope instead of a per-input copy; the length prefix is
                 // client-supplied, so a short/negative length is rejected exactly where ReadBytes used to throw.
-                if ((uint)inputLength > (uint)r.Remaining)
+                if ((uint)inputLength > (uint)remaining)
                     throw new System.IO.InvalidDataException("[UniNet] move envelope — 잘린 입력 페이로드");
+                if (remaining == inputLength + 1)
+                {
+                    // F10 — one trailing hold-count byte: a compressed same-input heartbeat.
+                    byte hold = data[data.Length - 1];
+                    if (hold == 0)
+                        throw new System.IO.InvalidDataException("[UniNet] move envelope — 유지 카운트 0");
+                    holdCount = hold;
+                }
+                else if (remaining != inputLength)
+                {
+                    throw new System.IO.InvalidDataException("[UniNet] move envelope — 길이 접두와 페이로드 불일치");
+                }
                 input = new System.ReadOnlySpan<byte>(data, inputOffset, inputLength);
             }
             catch (Exception ex)
@@ -742,7 +778,10 @@ namespace UniNet.Unity
                 System.Threading.Interlocked.Increment(ref _epochMismatches);   // quiet drop — the counter is the only observable
                 return;
             }
-            sim.AdoptInput(seq, input);
+            if (holdCount > 0)
+                sim.AdoptInput(seq, input, holdCount);   // F10 — reconstructed sequence numbers; the DIM default adopts once for custom engines
+            else
+                sim.AdoptInput(seq, input);
         }
     }
 }

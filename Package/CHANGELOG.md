@@ -1,3 +1,20 @@
+## 0.30.0
+
+**히트박스 포즈 리와인드 — 옵트인, 기본 OFF·서버 로컬 (UNI-F03) · 이동 입력 정지 압축 — 옵트인, 기본 OFF·와이어 추가 전용 (UNI-F10).**
+
+### Added
+
+- **히트박스 포즈 리와인드(UNI-F03)** — 지연 보상 판정을 위치(XZ)에서 **위치+회전**으로 확장하는 옵션(기본 **OFF**). 공개 표면: `HitboxHistoryOptions`(`Enabled` 기본 `false`·`Depth` 기본 64·`SampleIntervalSeconds` 기본 1/60·`MaxObjects` 기본 64·`MaxRewindSeconds` 기본 0.25), `UniNetHitboxHistory.Options`, `UniNetManager.HitboxHistory`, `NetworkBehaviour.TryGetHistoricalPose(double serverTime, out Vector3 position, out Quaternion rotation)`. `NetworkRewindHistory = true` 인 서버 개체의 transform 에서 위치+회전을 샘플링하고(위치 lerp·회전 shortest-arc slerp·미래는 최신 홀드), 게임은 `클라 사격 시각 − RTT/2 − 보간 지연`을 계산해 질의한다. 반환 계약: 서버 아님·옵션 OFF·포즈 버퍼 없음·`MaxRewindSeconds` 초과·버퍼 창 이전이면 **false + 현재 자세**(판정 거부가 아닌 근사), 창 안이면 true. 기록은 `UniNetDriver` 틱에서 `MaxObjects` 예산으로 제한되고, OFF면 `PoseHistory` 미할당·기록 0으로 스폰/틱 비용이 0.29.0과 동일하다. 이력은 서버 로컬이라 **와이어 불변**. 메모리: 샘플 36B(정렬 약 40B), Depth 64 ≈ 2.5KiB/개체, MaxObjects 64 ≈ 160KiB. CPU: 64개체·60Hz ≈ 3,840 records/s, OFF 0. 문서: `Document/features/hitbox-pose-rewind.md`·`README.md`·`skills/uninet/SKILL.md`. 검증: `HitboxPoseRewindTests` 9건(보간·slerp·끝값 홀드·랩어라운드·기본값·과거 질의·상한/창 초과 fallback·OFF 미할당·MaxObjects 캡), 되돌림 프로브 1건(기록 줄을 빼면 1건 실패 — `TryGetHistoricalPose_과거_포즈를_반환한다`, `.crew/logs/f03-revertprobe.xml`), EditMode **501케이스 / 500통과 / 0실패 / 1건너뜀**, 2프로세스 PASS 8 / FAIL 0.
+- **이동 입력 정지 압축(UNI-F10)** — 동일 입력이 연속될 때 매 고정 스텝 전송하지 않고, `MaxHoldTicks`(1..8, 기본 8 = 서버 입력 큐 용량) 경계에서 `holdCount` 1바이트를 덧붙인 하트비트로 압축하는 옵션(기본 **OFF**). 공개 표면: `MoveInputCompressionOptions`(`Enabled` 기본 `false`·`MaxHoldTicks`), `UniNetMoveInputCompression.Options`, `UniNetManager.MoveInputCompression`, `INetworkMoveSimulation.AdoptInput(uint, ReadOnlySpan<byte>, int holdCount)` 기본 구현(2-인자 위임 — 커스텀 엔진 무변경 컴파일). 소유자는 **매 스텝 시뮬레이션**하고 메시지만 생략하며, 입력 변경 시 즉시 전송·경계 도달 시 하트비트·`ResetOwnerStream`/풀 재사용 시 게이트 리셋. 서버는 마지막 채택 이후 빈 큐로 hold-last 시뮬레이션한 스텝 수를 빼고 남은 시퀀스만 큐에 재구성하며, 서버가 앞서 있으면(`owed <= 0`) 즉시 채택하고 ack를 점프시킨다. 첫 count1 메시지는 레거시 포맷이지만 옵션이 켜져 있으면 추적을 시작해 첫 하트비트의 중복 재구성을 막는다. MOV-003(`inputExpirySteps > 0`)과는 함께 쓰지 않도록 서버가 레거시 경로로 폴백한다. 와이어는 **추가 전용**(하트비트만 `8+L` → `9+L`, 비압축 스트림은 0.29.0과 바이트 동일). 대역폭(60Hz, L=8): 960 B/s → 127.5 B/s ≈ 87% 절감(정지 유지 시). 결정성: 같은 입력 시퀀스는 압축/비압축이 같은 상태 바이트·위치를 낸다. 문서: `Document/features/move-input-compression.md`·`README.md`·`skills/uninet/SKILL.md`. 검증: `MoveInputCompressionTests` 8건(경계 하트비트·변경 즉시·리셋·클램프·결정성·빠른 재구성·서버 앞섬 ack 점프·서버 OFF·malformed), 되돌림 프로브 1건(서버 재구성을 끄면 2건 실패 — `빠른_도착은_건너뛴_시퀀스를_재구성해_순서대로_채택한다`·`서버가_이미_더_시뮬레이션했으면_카운트는_즉시_채택되고_큐는_비어_있다`, `.crew/logs/f10-revertprobe.xml`), EditMode **501케이스 / 500통과 / 0실패 / 1건너뜀**, 2프로세스 PASS 8 / FAIL 0.
+
+### Changed
+
+- **패키지 0.29.0 → 0.30.0** — F03/F10 추가 전용 표면. 기존 이동·리와인드·직렬화·생성기 산출물의 바이트·동작은 불변(생성기 변경 없음).
+
+### Fixed
+
+- **압축 스트림 첫 하트비트의 중복 재구성** — 압축 스트림의 첫 `holdCount = 1` 메시지는 기존 8+L 포맷이라 서버가 비압축 경로로 채택하는데, `_holdTracking` 을 켜지 않으면 첫 하트비트가 서버가 이미 hold-last로 시뮬레이션한 스텝을 다시 큐에 넣어 중복 시뮬레이션했다. 옵션이 켜진 서버는 비압축 채택에서도 추적을 시작하고, 재구성은 `max(seq − owed + 1, _lastSeenSeq + 1)` 로 이미 본 시퀀스를 건너뛴다.
+
 ## 0.29.0
 
 **원격 적용 시각 보정 — 옵트인, 기본 OFF·와이어 불변 (UNI-F04) · 오브젝트 참조 직렬화 (UNI-F06) · 오브젝트 풀링 (UNI-F07).**

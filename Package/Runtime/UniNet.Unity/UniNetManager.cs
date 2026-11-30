@@ -56,6 +56,12 @@ namespace UniNet.Unity
         public static HitboxHistoryOptions HitboxHistory => UniNetHitboxHistory.Options;
 
         /// <summary>
+        /// F10 — movement-input stop compression settings (<see cref="UniNetMoveInputCompression"/>). Default OFF: every
+        /// simulation step sends its input exactly as before. Enable on both ends before the session starts.
+        /// </summary>
+        public static MoveInputCompressionOptions MoveInputCompression => UniNetMoveInputCompression.Options;
+
+        /// <summary>
         /// Client session-ended event — raised on the main thread when the session ends remotely, with the
         /// application-level reason (ADR-0027): Kicked (server DisconnectClient), ServerShutdown (server stop),
         /// or ConnectionLost (no notice — network loss/timeout, or a best-effort notice lost with the connection).

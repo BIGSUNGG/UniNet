@@ -36,6 +36,8 @@
 - [[features/remote-apply-time-correction|remote-apply-time-correction]] — 원격 적용 시각 보정(F04): 옵션(기본 OFF)으로 원격 상태 적용 시각을 `now − RTT/2` 로 앞당김·클램프(0·0.25s 상한)·권한/소유자 제외·F05 스탬프 축 미보정 (구현됨 — ADR-0053)
 - [[features/object-reference-serialization|object-reference-serialization]] — 오브젝트 참조 직렬화(F06): `[Replicated]`·RPC 인자에 `NetworkBehaviour` 참조(파생 포함)·정체성 9바이트(NetId+SubId)·수신 해석·미해석 → null + 카운터·자기/순환 참조·바이트 불변 (구현됨 — 생성기 0.3.3)
 - [[features/object-pooling|object-pooling]] — 오브젝트 풀링(F07): 동적 스폰/디스폰 프리팹 인스턴스 재사용 옵션(기본 OFF)·프리팹별 보관 상한·씬 전환/세션 정지/도메인 리로드 정리·`OnNetworkSpawn`/`OnNetworkDespawn`/`OnNetworkPoolReset` 규약·재사용 상태 초기화 계약 (구현됨 — 생성기 0.3.4)
+- [[features/hitbox-pose-rewind|hitbox-pose-rewind]] — 히트박스 포즈 리와인드(F03): 서버 권한 위치+회전 이력(깊이·간격·최대 개체 수·최대 되감기 ms)·`TryGetHistoricalPose`·상한/창 초과 시 현재 포즈 fallback·기본 OFF(스폰/틱 비용 불변) (구현됨 — v0.30.0)
+- [[features/move-input-compression|move-input-compression]] — 이동 입력 정지 압축(F10): 동일 입력 유지 카운트 하트비트(최대 8틱)·서버 시퀀스 재구성·ack 점프·압축/비압축 상태 결정성·기본 OFF(와이어 불변) (구현됨 — v0.30.0)
 
 ### examples/ — 예시 게임 문서
 
@@ -117,6 +119,8 @@
 - `_templates/adr.md` — ADR 템플릿
 
 ## 최근 변경 (자세한 것은 [[changelog]])
+
+- 2026-11-30 — **L 기능 Wave 3 — 히트박스 포즈 리와인드(UNI-F03) · 입력 정지 압축(UNI-F10)**: ① `NetworkRewindHistory` 추적 개체에 위치+회전 이력을 옵트인으로 기록(깊이·간격·최대 개체 수·최대 되감기 초)하고 서버 판정 API `TryGetHistoricalPose` 를 추가 — 상한/창 초과·OFF·버퍼 없음은 false+현재 포즈 fallback, 서버 로컬 샘플이라 와이어 불변, OFF는 포즈 버퍼 미할당. ② 동일 이동 입력이 연속되면 전송을 생략하고 최대 8틱 경계에서 `holdCount` 1바이트를 덧붙인 하트비트로 압축 — 서버가 빈 큐 hold-last 스텝을 빼고 시퀀스를 재구성해 ack를 순서대로 전진, 압축/비압축 상태 해시 동일, 기본 OFF는 0.29.0과 바이트 동일. 패키지 0.30.0. [[features/hitbox-pose-rewind]]·[[features/move-input-compression]]
 
 - 2026-11-29 — **L 기능 Wave 1 — 스냅샷 틱 스탬프(UNI-F05) · 네트워크 부모(UNI-F08)**: ① 복제 배치(와이어 13) 끝에 서버 송신 시각 8바이트 **추가 전용 트레일러**(`NetworkServer.StampSnapshotTime`, 기본 OFF) + 생성기가 `UniNetSnapshotClock` 앰비언트로 적용 구간에 노출 → `NetworkTransform` 이 **서버 시간축** 보간(도착시간축 옵트인 대체·`SnapshotBuffer` 가 시간 역행을 버려 늦은 기준선이 축을 오염시키지 못함). 기존 디코더는 `count` 이후 바이트를 읽지 않아 **프로토콜 범프 없이 구버전과 공존**. ② `NetworkParent` — 부모 **신원**(netId+슬롯)+자식 로컬 자세를 `[Replicated]` 상태로 복제(새 와이어 없음)·서버 권위 `TrySetParent/ClearParent`·자기/자손 거부(순환 차단)·클라 해석은 `NetworkClient.Get`이라 씬 전환·늦은 등록에도 링크 유지·부모 파괴 승격 정책 문서화. 패키지 0.28.0·생성기 0.3.2. [[features/snapshot-tick-interpolation]]·[[features/network-parent]]·ADR-0060·0061
 

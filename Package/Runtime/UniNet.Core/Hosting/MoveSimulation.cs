@@ -52,6 +52,8 @@ namespace UniNet.Core.Hosting
         // MOV-003 — opt-in server input-expiry policy (default 0 = legacy hold-last forever, byte-for-byte today's behavior)
         private readonly int _inputExpirySteps;  // grace window: inputless server steps tolerated before the held input swaps to default(TInput)
         private int _idleSteps;                  // consecutive TickServer steps with an empty queue — reset on adoption, at explicit boundaries (teleport / ownership reset / death gate), and on every SetInput refresh (a live host feed never expires)
+        private int _holdSteps;                  // F10 — empty-queue steps since the last compressed adoption (the server already simulated these via hold-last)
+        private bool _holdTracking;              // F10 — set by a compressed adoption; off means TickServer never touches _holdSteps (legacy path cost unchanged)
 
         // server input queue — parsed inputs (deserialized at adoption; malformed payloads never reach the ring)
         private readonly uint[] _qSeq = new uint[ServerQueueCapacity];
@@ -218,6 +220,21 @@ namespace UniNet.Core.Hosting
 
         /// <inheritdoc />
         void INetworkMoveSimulation.AdoptInput(uint seq, System.ReadOnlySpan<byte> payload)
+            => AdoptCore(seq, payload, 0);
+
+        /// <inheritdoc />
+        void INetworkMoveSimulation.AdoptInput(uint seq, System.ReadOnlySpan<byte> payload, int holdCount)
+            => AdoptCore(seq, payload, holdCount);
+
+        /// <summary>
+        /// Shared adoption path. <paramref name="holdCount"/> 0 = legacy per-step message (existing behavior untouched).
+        /// A positive count is a compressed message: the server subtracts the empty-queue steps it already simulated via
+        /// hold-last and enqueues the remaining steps under reconstructed sequence numbers, so TickServer acks each step
+        /// exactly as the uncompressed stream would. Compression is honored only when the option is on and the MOV-003
+        /// input-expiry policy is off (expiry swaps the held input to default, so the hold-last steps are not the same
+        /// input — the legacy path is the safe fallback).
+        /// </summary>
+        private void AdoptCore(uint seq, System.ReadOnlySpan<byte> payload, int holdCount)
         {
             if (seq <= _lastSeenSeq) return;   // stale or replayed (reliable-ordered delivery keeps order; the guard is defense in depth)
             if (payload.Length > InputCapacityBytes) return;   // rejected upstream by Validate — belt and braces
@@ -225,16 +242,47 @@ namespace UniNet.Core.Hosting
             {
                 var r = new MessageBufferReader(payload);
                 TInput input = _readInput(ref r);
-                if (_qCount == ServerQueueCapacity)
+                bool compressed = holdCount > 0
+                    && UniNetMoveInputCompression.Options.Enabled
+                    && _inputExpirySteps == 0;
+                if (!compressed)
                 {
-                    // server is starving — drop the oldest input; the client's rollback will converge on the next ack
-                    _qHead = (_qHead + 1) % ServerQueueCapacity;
-                    _qCount--;
+                    Enqueue(seq, input);
+                    _holdSteps = 0;
+                    // Compression-on streams start with a count-1 message on the legacy layout; track hold steps from it,
+                    // otherwise the first heartbeat would reconstruct steps the server already hold-simulated. Off stays
+                    // false, so TickServer never touches _holdSteps in the default configuration.
+                    _holdTracking = UniNetMoveInputCompression.Options.Enabled;
                 }
-                int slot = (_qHead + _qCount) % ServerQueueCapacity;
-                _qSeq[slot] = seq;
-                _qData[slot] = input;
-                _qCount++;
+                else
+                {
+                    int owed = holdCount - _holdSteps;
+                    if (owed <= 0)
+                    {
+                        // The server already simulated these steps with hold-last; adopt the value for the next tick
+                        // and acknowledge the sequence the client has reached (the queue is empty in this branch).
+                        _input = input;
+                        LastAdoptedSeq = seq;
+                    }
+                    else
+                    {
+                        // Reconstruct the skipped sequence numbers — the first `_holdSteps` were already simulated, the
+                        // rest are enqueued one per future tick. Never reconstruct before seq 1 (malformed/hostile count).
+                        uint maxOwed = (uint)Math.Min((long)owed, (long)seq);
+                        uint first = seq - maxOwed + 1;
+                        uint afterSeen = _lastSeenSeq + 1;   // _lastSeenSeq < seq here, so no overflow
+                        if (first < afterSeen) first = afterSeen;   // never re-simulate an already-seen sequence
+                        uint s = first;
+                        while (true)
+                        {
+                            Enqueue(s, input);
+                            if (s == seq) break;
+                            s++;
+                        }
+                    }
+                    _holdSteps = 0;
+                    _holdTracking = true;
+                }
                 _lastSeenSeq = seq;
             }
             catch (System.Exception ex)
@@ -248,6 +296,20 @@ namespace UniNet.Core.Hosting
             }
         }
 
+        private void Enqueue(uint seq, in TInput input)
+        {
+            if (_qCount == ServerQueueCapacity)
+            {
+                // server is starving — drop the oldest input; the client's rollback will converge on the next ack
+                _qHead = (_qHead + 1) % ServerQueueCapacity;
+                _qCount--;
+            }
+            int slot = (_qHead + _qCount) % ServerQueueCapacity;
+            _qSeq[slot] = seq;
+            _qData[slot] = input;
+            _qCount++;
+        }
+
         /// <inheritdoc />
         void INetworkMoveSimulation.TickServer(ref float x, ref float y, ref float z)
         {
@@ -259,13 +321,17 @@ namespace UniNet.Core.Hosting
                 _qCount--;
                 _idleSteps = 0;   // fresh input — the expiry window restarts (MOV-003)
             }
-            else if (_inputExpirySteps > 0 && ++_idleSteps == _inputExpirySteps)
+            else
             {
-                // MOV-003 — the input stream has been absent for the configured grace window: hold-last ends and a
-                // neutral default input takes over. Swapped exactly once at the crossing step (never re-swapped
-                // while starving), then applied every step — default stays default, so every step is identical
-                // and deterministic (ADR-0038). The next adoption above re-arms hold-last.
-                _input = default;
+                if (_holdTracking) _holdSteps++;   // F10 — hold-last steps the server has already simulated; a later heartbeat subtracts them
+                if (_inputExpirySteps > 0 && ++_idleSteps == _inputExpirySteps)
+                {
+                    // MOV-003 — the input stream has been absent for the configured grace window: hold-last ends and a
+                    // neutral default input takes over. Swapped exactly once at the crossing step (never re-swapped
+                    // while starving), then applied every step — default stays default, so every step is identical
+                    // and deterministic (ADR-0038). The next adoption above re-arms hold-last.
+                    _input = default;
+                }
             }
             _step(ref _state, ref x, ref y, ref z, in _input, StepIntervalSeconds);   // empty queue → re-apply the latest input (hold-last extrapolation; with inputExpirySteps > 0 the held input becomes default(TInput) once the window elapses — MOV-003)
         }
@@ -313,6 +379,8 @@ namespace UniNet.Core.Hosting
             _qHead = 0;
             _qCount = 0;
             _idleSteps = 0;   // fresh expiry window for the next stream (MOV-003)
+            _holdSteps = 0;   // F10 — a teleport starts a fresh compression window
+            _holdTracking = false;
             _hHead = 0;
             _hCount = 0;
         }
@@ -327,6 +395,8 @@ namespace UniNet.Core.Hosting
             _lastSeenSeq = 0;      // the tenure guard restarts — the new owner's stream may begin at seq 1 (MOV-001)
             LastAdoptedSeq = 0;
             _idleSteps = 0;        // the new tenure starts with a fresh input-expiry window (MOV-003) — a handoff must not inherit the previous owner's starvation clock
+            _holdSteps = 0;        // F10 — the new owner's compression window starts clean
+            _holdTracking = false;
             // deliberately NOT touching _state (authoritative game state survives the handoff — the contract
             // difference from OnTeleport above) nor _input (hold-last continues until the new owner's first input
             // arrives or the opt-in input-expiry window elapses — MOV-003)
@@ -344,6 +414,8 @@ namespace UniNet.Core.Hosting
             _qHead = 0;
             _qCount = 0;
             _idleSteps = 0;   // fresh expiry window after the gate (MOV-003) — the resumed stream is not pre-spent by pre-gate starvation
+            _holdSteps = 0;   // F10 — the gate drops pending compressed state too
+            _holdTracking = false;
             _hHead = 0;
             _hCount = 0;
         }

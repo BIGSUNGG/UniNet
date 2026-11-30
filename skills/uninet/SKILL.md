@@ -538,6 +538,15 @@ UniNetTime.MaxRemoteApplyCorrectionSeconds = 0.25;              // default 0.25 
 
 Contracts: clamped at **0** (never negative — `-1`/NaN/infinity/unknown RTT and a non-positive cap all yield no correction) and at `MaxRemoteApplyCorrectionSeconds` (one stale RTT sample can shift an apply time by the cap only). Correction applies to the **arrival axis only**: a server-stamped sample is never corrected (the stamp already is the production time — subtracting again would double-count), so the two options compose safely. Authority instances and the predicting owner are untouched structurally (their replication handlers return before the buffered path is reached), so enabling it cannot make a locally controlled object oscillate or self-drag. Off means bit-identical timing, bytes and public API; the half-RTT split assumes symmetric paths, and the correction is a constant shift, not jitter removal (that is what snapshot stamps are for). See `Document/features/remote-apply-time-correction.md`.
 
+**Move input compression (opt-in, v0.30.0, F10)** — when the owner holds the same input, stop resending it every fixed step:
+
+```csharp
+UniNetManager.MoveInputCompression.Enabled = true;     // default false
+UniNetManager.MoveInputCompression.MaxHoldTicks = 8;   // 1..8, clamped; 8 = server queue capacity
+```
+
+Contracts: the owner still **simulates every fixed step** — only the message is skipped, so prediction quality is unchanged. A changed input is sent immediately (`holdCount = 1`); identical input is sent as a heartbeat at the `MaxHoldTicks` boundary carrying a 1-byte `holdCount` (`8+L` → `9+L`, append-only — an uncompressed stream is byte-identical to 0.29.0). The server subtracts the steps it already simulated with hold-last and reconstructs the remaining sequence numbers, so acks advance in order; if the server is ahead, it adopts immediately and jumps the ack. Same input sequence ⇒ same state bytes and position with or without compression. Do **not** combine with `inputExpirySteps` (MOV-003): the server falls back to the legacy path because expiry can seal a held input to `default`, breaking the reconstruction premise. Custom `INetworkMoveSimulation` engines compile unchanged (the 3-argument `AdoptInput(seq, payload, holdCount)` is a default interface method that delegates to the 2-argument overload) but ignore `holdCount` unless they override it. `ResetOwnerStream` and pool reuse reset the send gate. Off: no gate call, no byte comparison, no extra byte. See `Document/features/move-input-compression.md`.
+
 **`NetworkParent` (v0.28.0)** — opt-in hierarchy replication (mounting / carrying / attaching). Add the component and drive it from the server; clients need no code.
 
 ```csharp
@@ -614,6 +623,25 @@ private void RpcFire_Implementation(float dirX, float dirY, double hitTime)
     }
 }
 ```
+
+**Pose rewind for hitboxes (opt-in, v0.30.0, F03)** — position-only rewind above is enough for XZ disc tests; for a hitbox that also depends on facing, record the full pose:
+
+```csharp
+UniNetManager.HitboxHistory.Enabled = true;              // default false
+UniNetManager.HitboxHistory.Depth = 64;                  // samples per object (2..512 clamped)
+UniNetManager.HitboxHistory.SampleIntervalSeconds = 1.0 / 60.0;
+UniNetManager.HitboxHistory.MaxObjects = 64;             // recording budget per tick (0 or more; 0 disables new buffers)
+UniNetManager.HitboxHistory.MaxRewindSeconds = 0.25;     // older requests fall back to the current pose
+
+// On the target: NetworkRewindHistory = true;  (same opt-in flag as position rewind)
+if (target.TryGetHistoricalPose(t, out Vector3 pos, out Quaternion rot))
+    HitTest(dirX, dirY, pos, rot);
+else
+    HitTest(dirX, dirY, target.transform.position, target.transform.rotation);   // out of window / off
+```
+
+Contracts: **server-only**, server-local samples — the wire is unchanged. The game computes the request instant (`client shot time − RTT/2 − interpolation delay`) and clamps it at the trust boundary. `TryGetHistoricalPose` returns `true` only when the server is running, the option is on, a pose buffer exists, and the time is inside both `MaxRewindSeconds` and the buffer window; otherwise it returns `false` and fills the **current** pose (approximate, not a rejected shot). Times newer than the newest sample hold that sample. Position is lerped, rotation is slerped (shortest arc). Recording is budgeted by `MaxObjects` per tick (the driver pre-counts already-tracked objects); when the option is off, no `PoseHistory` is allocated and spawn/tick cost is identical to 0.29.0. Memory: 36 B per sample (about 40 B with the ring slot) — depth 64 ≈ 2.5 KiB per object, 64 objects ≈ 160 KiB; CPU: one transform read + one ring write per tracked object per sample interval (64 objects at 60 Hz ≈ 3,840 records/s), zero when off. The history records the behaviour's own transform — a child hitbox with its own collider needs its own `NetworkBehaviour`, and collider shape/scale/child hierarchy are not captured. See `Document/features/hitbox-pose-rewind.md`.
+
 
 ### Security & transport tuning
 

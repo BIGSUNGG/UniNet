@@ -61,6 +61,15 @@ namespace UniNet.Core.Hosting
         /// </summary>
         void AdoptInput(uint seq, System.ReadOnlySpan<byte> payload) => AdoptInput(seq, payload.ToArray());
 
+        /// <summary>
+        /// F10 — adopts a compressed input message that represents <paramref name="holdCount"/> consecutive identical
+        /// steps (1 = a changed/first input; 2..8 = a same-input heartbeat). The default forwards the payload once, so a
+        /// custom engine keeps working unchanged — its server hold-last covers the skipped steps and the normal ack
+        /// rollback converges. <see cref="MoveSimulation{TInput,TState}"/> reconstructs the skipped sequence numbers so the
+        /// compressed stream acks each step exactly like the uncompressed one.
+        /// </summary>
+        void AdoptInput(uint seq, System.ReadOnlySpan<byte> payload, int holdCount) => AdoptInput(seq, payload);
+
         /// <summary>Advances one fixed step: adopts the next queued input when available (updating <see cref="LastAdoptedSeq"/>), otherwise re-applies the latest input (extrapolation — matches UE server-side movement).</summary>
         void TickServer(ref float x, ref float y, ref float z);
 

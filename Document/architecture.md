@@ -47,14 +47,17 @@
   - `UniNetTime` — 서버 권위 단조 시계
   - `SnapshotBuffer<T>` — 인터폴레이션 스냅샷 버퍼
   - `PositionHistory` — 리와인드 위치 히스토리
-  - `INetworkMoveSimulation` / `MoveSimulation<TInput,TState>` — 고정 스텝 이동 시뮬레이션 계약과 표준 구현(예측·롤백·상태 조정 — ADR-0038)
+  - `PoseHistory` — 리와인드 위치+회전(쿼터니언) 히스토리(이진탐색·위치 lerp·회전 slerp·끝값 홀드 — F03)
+  - `HitboxHistoryOptions` / `UniNetHitboxHistory` — 히트박스 포즈 이력 옵션(기본 OFF·깊이·간격·최대 개체 수·최대 되감기 초 — F03)
+  - `MoveInputCompressionOptions` / `UniNetMoveInputCompression` — 이동 입력 정지 압축 옵션(기본 OFF·`MaxHoldTicks` 1..8 — F10)
+  - `INetworkMoveSimulation` / `MoveSimulation<TInput,TState>` — 고정 스텝 이동 시뮬레이션 계약과 표준 구현(예측·롤백·상태 조정·압축 시퀀스 재구성 — ADR-0038)
   - `IUniNetSpawnTransform` — 스폰 와이어용 트랜스폼 공급 계약
   - `UniNetTrafficCounters` — 스레드 안전 트래픽 카운터(페이로드 바이트 계약 — ADR-0029)
   - `InterestFilterOptions` — RPC 관심 필터 옵션(기본 OFF — 셀 크기·이웃 셀 상한·미스폰 연결 포함 — [[features/rpc-interest-filter]])
   - `IReceiverFilterAdapter` — RPC 수신자 판정 위임 계약(내장 판정 교체·DRPC 수신자 필터 연동 지점 — F01)
   - `NetworkProfilerOptions` / `NetworkProfiling` — 네트워크 프로파일러 옵션과 정적 파사드(프레임 링 버퍼·채널/오브젝트/RPC/연결 집계·CSV — 기본 OFF — [[features/network-profiler]])
   - `NetworkProfilerSnapshot`(+`NetworkProfilerFrame`·`NetworkProfilerChannelEntry`·`NetworkProfilerObjectEntry`·`NetworkProfilerRpcEntry`·`NetworkProfilerConnectionEntry`·`UniNetTrafficChannel`) — 읽기 전용 프로파일러 스냅샷(F09)
-- **UniNet.Unity** (`Package/Runtime/UniNet.Unity/`) — MonoBehaviour 바인딩. NetworkBehaviour(netId=에디트 타임 각인 직렬화 아이디(GlobalObjectId 해시)·경로 해시 폴백 — ADR-0023·IsOwner)·NetworkSpawnable(프리팹 마킹 마커·ADR-0024)·UniNetPrefabTable(스폰 프리팹 런타임 해석 테이블)·UniNetManager(연결 수명주기)·NetworkTransform(원격 보간·예측·리와인드)·UniNetBootstrap(부트스트랩 컴포넌트)·UniNetBlobEnvelope(불투명 blob 봉투)·Net(정적 헬퍼)·UniNetSpawn(생성 코드 전용 스폰/파괴 적용 헬퍼)·NetworkObjectPool(동적 스폰 프리팹 인스턴스 풀 — 기본 OFF·F07) — 모두 공개 타입이며, 구동기 `UniNetDriver`는 `internal`이다. 부가로 `UniNetManager`의 정적 진입점 `InterestFilter`(F01)·`NetworkProfiler`(F09)가 Core 옵션 인스턴스를 직접 노출하고, 프레임 경계의 `NetworkProfiling.Sample()`과 `OnGUI` 오버레이도 `UniNetDriver`가 호출한다.
+- **UniNet.Unity** (`Package/Runtime/UniNet.Unity/`) — MonoBehaviour 바인딩. NetworkBehaviour(netId=에디트 타임 각인 직렬화 아이디(GlobalObjectId 해시)·경로 해시 폴백 — ADR-0023·IsOwner)·NetworkSpawnable(프리팹 마킹 마커·ADR-0024)·UniNetPrefabTable(스폰 프리팹 런타임 해석 테이블)·UniNetManager(연결 수명주기)·NetworkTransform(원격 보간·예측·리와인드)·UniNetBootstrap(부트스트랩 컴포넌트)·UniNetBlobEnvelope(불투명 blob 봉투)·Net(정적 헬퍼)·UniNetSpawn(생성 코드 전용 스폰/파괴 적용 헬퍼)·NetworkObjectPool(동적 스폰 프리팹 인스턴스 풀 — 기본 OFF·F07) — 모두 공개 타입이며, 구동기 `UniNetDriver`와 입력 전송 게이트 `MoveInputSendGate`(F10)는 `internal`이다. 부가로 `UniNetManager`의 정적 진입점 `InterestFilter`(F01)·`NetworkProfiler`(F09)·`HitboxHistory`(F03)·`MoveInputCompression`(F10)가 Core 옵션 인스턴스를 직접 노출하고, 프레임 경계의 `NetworkProfiling.Sample()`과 `OnGUI` 오버레이도 `UniNetDriver`가 호출한다.
 - **UniNet.Unity.Editor** (`Package/Runtime/UniNet.Unity.Editor/`) — 에디터 전용. 씬 저장 시 NetworkBehaviour에 안정 netId(GlobalObjectId 해시)를 각인하는 SceneNetIdPostprocessor(ADR-0023)·spawnable 프리팹 GUID 해시 각인+베이크 테이블(UniNetPrefabTable) 자동 생성하는 NetworkSpawnablePostprocessor(ADR-0024).
 - **RPC 매핑** — 사용법 partial 메서드 → 생성 코드가 DRPC 허브 프로시저로 변환. 전달 모드는 `Delivery`(ReliableOrdered·Unreliable) → `RpcDeliveryMode` 매핑.
 - **직렬화** — 모든 와이어 포맷은 MessageProtocol 런타임 프리미티브(`MessageBufferWriter/Reader`)로 생성 코드가 직접 방출 (`[netId][인자/델타]`).
@@ -67,6 +70,13 @@
 - **아레나는 대여 대상이 아니다.** 틱 아레나 워드는 그 틱 동안만 유효하고 반환(Return)하지 않는다. 큐에 남는 후보만 전용 풀 복사본을 1회 대여하고 해제 시 1회 반환한다(`RelevantOverflow` 소유권).
 - **가시성 셀은 연결당 틱 1회 해석**한다. 패스 중 `SetViewerPosition` 갱신은 다음 틱에 반영된다(판정 결과 자체는 불변).
 - 신규 후보 캡처는 **후보가 되는 시점**에만 일어나 아레나 고수위가 후보 수에 비례한다.
+
+## 지연 보상·이동 입력 압축 (2026-11-30)
+
+두 기능 모두 **기본 OFF** 이며, OFF 경로는 0.29.0과 동일하다.
+
+- **F03 히트박스 포즈 리와인드** — `NetworkRewindHistory = true` 인 서버 개체에 `PoseHistory`(위치+회전)를 기록한다. `UniNetDriver` 가 틱마다 `HitboxHistoryOptions` 예산(최대 개체 수) 안에서 `NetworkBehaviour.RecordHitboxSample` 을 호출하고, 게임은 `TryGetHistoricalPose(serverTime, out position, out rotation)` 로 과거 자세를 질의한다. 이력은 **서버 로컬**이라 와이어가 불변이며, 요청 시점(클라 사격 시각 − RTT/2 − 보간 지연)은 게임이 계산해 전달한다. `MaxRewindSeconds` 초과·버퍼 창 이전·서버 아님·옵션 OFF 는 모두 false + 현재 자세 fallback이다(판정 거부가 아니라 근사 판정).
+- **F10 이동 입력 정지 압축** — 소유자가 같은 입력을 유지하면 `MoveInputSendGate` 가 전송을 생략하고 `MaxHoldTicks`(1..8, 서버 큐 용량과 동일) 경계에서 `holdCount` 1바이트를 덧붙인 하트비트를 보낸다. 서버 `MoveSimulation` 은 빈 큐로 이미 시뮬레이션한 스텝 수(`_holdSteps`)를 빼고 남은 시퀀스만 큐에 재구성하며, `owed <= 0` 이면 ack를 즉시 점프시킨다. 소유자 시뮬레이션은 매 스텝 수행되므로 예측 품질은 변하지 않고, 같은 입력 시퀀스는 압축 여부와 무관하게 같은 상태를 낸다. 압축 메시지는 추가 전용 포맷(`8+L` → `9+L`)이라 비압축 스트림은 바이트 동일하다.
 
 ## 의존성 규칙
 
