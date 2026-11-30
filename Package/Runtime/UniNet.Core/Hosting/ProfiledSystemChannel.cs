@@ -31,6 +31,9 @@ namespace UniNet.Core.Hosting
         /// <summary>Time-sync payload: one double.</summary>
         private const int TimeSyncPayloadBytes = 8;
 
+        /// <summary>F02b visibility payload: netId (8) + visible (1).</summary>
+        private const int VisibilityPayloadBytes = 9;
+
         internal ProfiledSystemChannel(IUniNetSystemChannel inner) : base(inner)
         {
         }
@@ -77,6 +80,12 @@ namespace UniNet.Core.Hosting
         {
             NetworkProfiling.OnSend(UniNetConnId, UniNetTrafficChannel.System, 0, 0, TimeSyncPayloadBytes);
             Inner.SendTimeSync(serverTime);
+        }
+
+        public override void SendVisibility(ulong netId, bool visible)
+        {
+            NetworkProfiling.OnSend(UniNetConnId, UniNetTrafficChannel.System, 0, netId, VisibilityPayloadBytes);
+            Inner.SendVisibility(netId, visible);
         }
 
         public override void UniNetSend(int methodId, byte[] payload, RpcDeliveryMode mode)
