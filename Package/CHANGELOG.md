@@ -11,6 +11,10 @@
 - **복제 틱 후보 할당 제거(UNI-PERF-007, 감사)** — 예산 연기 후보(`DeferredDelta`)를 틱마다 새 객체로 만들지 않고 `Stack<DeferredDelta>` 풀에서 재사용한다. 해제 시 수신자 비트·참조를 정리해 반환하고, tick 밖(캐치업·무효화)에서 제거된 항목은 `_tickActive` 로 즉시/지연 반환을 구분해 이중 반환을 막는다. 변경 sub 1,000개 기준 **647,168 B → 462,848 B/틱**(−184,320 B, ≈−28%, `GC.GetTotalMemory(false)` 24틱 중 증가 틱 중앙값 — 이 런타임은 `GC.GetAllocatedBytesForCurrentThread()` 가 항상 0). 와이어·전달 계약·공개 API 불변.
 - **프레임별 오브젝트 스냅샷 할당 제거(UNI-PERF-008, 감사)** — `NetworkServer.SnapshotObjects(List<(ulong NetId, ServerObjectEntry Entry)>)` 오버로드를 추가하고(기존 `IReadOnlyList` 반환형 유지 — 추가 전용), `UniNetDriver` 가 정적 리스트를 재사용하며 무인자 `TickReplication()` 도 내부 `_tickSnapshot` 을 재사용한다. 버퍼는 호출 간 보관하지 않는 계약이다. 등록 객체 1,000개 기준 **16,384 B → 0 B/호출**. 문서: `Document/features/replication-batching-delivery.md`.
 
+### Dependencies
+
+- **DRPC 3.11.1 · Communication 3.4.1 · MessageProtocol 3.6.4** 로 동봉 스택을 승격했다. DRPC 3.11 의 TCP 전송 선택(F09)이 Communication 의 TCP 어셈블리를 참조하므로 `Communication.Network.TCP.Shared/Client/Server` 세 DLL 을 캡슐에 추가했다(이전에는 RUDP 만 동봉되어 Unity 가 `Unable to resolve reference` 로 어셈블리를 로드하지 못했다). `Package/tools/update-dlls.sh` 의 버전 맵과 복사 목록, 문서 버전 동기화가 함께 갱신되었다. 검증: EditMode 519(518/0/1), 2proc PASS 8/FAIL 0.
+
 ## 0.31.0
 
 **관심 이탈 정책 — 옵트인 `Hide`, 기본 `Keep`(무변경) · 와이어 16 추가 전용 (UNI-F02b).**

@@ -12,18 +12,22 @@ REPO_ROOT="$(cd "$PKG_ROOT/.." && pwd)"
 
 # 기반 스택 버전 고정 — 갱신 시 여기만 바꾼다
 declare -A VERSIONS=(
-  [Communication.Network.RUDP.Client]=3.0.0
-  [Communication.Network.RUDP.Server]=3.0.0
-  [Communication.Network.RUDP.Shared]=3.0.0
-  [Communication.Shared]=3.0.0
-  [DRPC.Attribute]=3.9.0
-  [DRPC.Client]=3.9.0
-  [DRPC.Server]=3.9.0
-  [DRPC.Shared]=3.9.0
-  [DRPC.CodeGenerator]=3.9.0
-  [MessageProtocol]=3.4.0
-  [MessageProtocol.CodeGenerator]=3.4.0
-  [MessageProtocol.Core]=3.4.0
+  [Communication.Network.RUDP.Client]=3.4.1
+  [Communication.Network.RUDP.Server]=3.4.1
+  [Communication.Network.RUDP.Shared]=3.4.1
+  # DRPC 3.11 의 TCP 전송 선택(F09)이 Communication 의 TCP 어셈블리를 참조한다 — 동봉 없이는 Unity 가 로드 실패한다.
+  [Communication.Network.TCP.Client]=3.4.1
+  [Communication.Network.TCP.Server]=3.4.1
+  [Communication.Network.TCP.Shared]=3.4.1
+  [Communication.Shared]=3.4.1
+  [DRPC.Attribute]=3.11.1
+  [DRPC.Client]=3.11.1
+  [DRPC.Server]=3.11.1
+  [DRPC.Shared]=3.11.1
+  [DRPC.CodeGenerator]=3.11.1
+  [MessageProtocol]=3.6.4
+  [MessageProtocol.CodeGenerator]=3.6.4
+  [MessageProtocol.Core]=3.6.4
   [LiteNetLib]=2.1.4
   [BouncyCastle.Cryptography]=2.7.0
   # DRPC 3.9.0 관측성(Meter/ActivitySource) 하드 의존 — Unity 6000.0 Managed 미제공이라 동봉 필수
@@ -42,7 +46,7 @@ extract() {  # extract <pkg> <inner-path> <dest-dir>
 }
 
 echo "== lib DLL → $DEPS"
-for pkg in Communication.Network.RUDP.Client Communication.Network.RUDP.Server Communication.Network.RUDP.Shared Communication.Shared DRPC.Attribute DRPC.Client DRPC.Server DRPC.Shared LiteNetLib MessageProtocol MessageProtocol.Core; do
+for pkg in Communication.Network.RUDP.Client Communication.Network.RUDP.Server Communication.Network.RUDP.Shared Communication.Network.TCP.Client Communication.Network.TCP.Server Communication.Network.TCP.Shared Communication.Shared DRPC.Attribute DRPC.Client DRPC.Server DRPC.Shared LiteNetLib MessageProtocol MessageProtocol.Core; do
   extract "$pkg" "lib/netstandard2.1/*.dll" "$DEPS"
 done
 extract BouncyCastle.Cryptography "lib/netstandard2.0/*.dll" "$DEPS"
