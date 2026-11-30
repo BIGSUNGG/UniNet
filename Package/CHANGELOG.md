@@ -1,3 +1,12 @@
+## 0.31.2
+
+**사용자 훅 예외의 복제 틱 격리(UNI-PERF-011) · 소유권/가시성 기준선 배치 지역화(UNI-SEC-006) — 와이어·기존 공개 동작 불변.**
+
+### Fixed
+
+- **사용자 훅 예외가 전체 복제 틱을 중단(UNI-PERF-011, 감사)** — 복제 틱의 객체 루프가 `UpdateVisibility`(사용자 `IUniNetReplicationPolicy.IsNetworkRelevant` 포함)·`IsNetworkDormant` 를 격리 없이 호출해, 훅 하나의 예외가 `TickReplication` 전체를 중단시키고 같은 틱의 모든 수신자 복제를 유실시켰다. 객체별 try/catch 로 격리해 예외 객체만 그 틱을 건너뛰고(다음 틱 재시도) 나머지 객체의 델타·배치는 계속 전송한다. 관측: `NetworkServer.VisibilitySkippedCount` + 객체당 5초 스로틀 `LogFault` 1건. 서브 직렬화 격리와 동형. 문서: `Document/features/replication-batching-delivery.md`·`Document/features/rpc-interest-filter.md`. 검증: `VisibilityFaultIsolationTests` 1건, 되돌림 프로브 **1/1 실패**(`Builds/fix5-revert-perf.xml`).
+- **소유권·가시성 기준선 배치가 서버 전역 공유(UNI-SEC-006, 감사)** — `SendOwnershipBaseline`·`SendVisibilityState` 가 전역 `_baselineBatch` 를 공유해, 사용자 serializer 가 `SetOwner` 를 호출하는 중첩 경로(내부 소유권 기준선이 먼저 flush/clear)나 전송 예외에서 바깥 수신자의 초안 잔여가 다른 수신자에게 섞일 수 있었다. 두 메서드를 호출 단위 `BatchBuffer` 로 분리(SEC-005 캐치업과 동일 패턴)하고 `_baselineBatch` 필드를 제거했다. 중첩 호출에서도 수신자별 (NetId,SubId) 엔트리가 정확히 한 번씩만 들어간다. 문서: `Document/features/connection-lifecycle.md`·`Document/features/replication-batching-delivery.md`. 검증: `BaselineBufferIsolationTests` 2건(가시성 경로·소유권 경로), 되돌림 프로브 **2/2 실패**(`Builds/fix5-revert-sec.xml`).
+
 ## 0.31.1
 
 **캐치업 기준선 원자성(UNI-SEC-005) · 복제 틱 할당 제거(UNI-PERF-007/008) — 와이어·기존 공개 동작 불변.**

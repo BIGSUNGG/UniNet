@@ -73,7 +73,7 @@ if (UniNetManager.IsClientConnected) { /* 세션 살아있음 */ }
 
 가시성 갱신(`UpdateVisibility`)도 해제·미승인·씬 유보 연결을 **가시성 기록 전에 제외**한다. 따라서 틱의 동적 스폰/재진입 기준선이 유보를 우회하지 않고, 받지 않은 상태를 `_visible`/`_everVisible`에 기록하지 않는다. ready 보고 후 정상 캐치업이 기준선을 전송하고 가시성을 기록한다.
 
-**캐치업 기준선은 수신자 단위로 원자적이다(SEC-005, 0.31.1)**. `SendCatchup`은 서버 공유 배치가 아니라 호출 단위 `BatchBuffer`에 기준선을 쌓고 성공한 뒤 한 번 flush한다 — 중간 예외(파괴된 동적 오브젝트의 transform provider, `SendOwnerUpdate`/`SendSpawn`, 사용자 relevancy hook)로 중단되면 그 초안은 버려지고 **다음 수신자의 flush에 이전 수신자용 엔트리가 섞이지 않는다**. `_visible`/`_everVisible` 커밋도 해당 객체의 기준선이 배치에 실제로 들어간 뒤로 미루고 실패 시 되돌리므로, 받지 못한 객체가 가시성 집합에 남아 재진입 기준선을 영구 억제하는 phantom이 생기지 않는다. 동적 transform 해석은 owner 통보 전에 `TryGetSpawnTransform`으로 수행하고 실패한 객체만 건너뛰어 나머지 catch-up은 계속한다(`BaselineSkippedCount` + 객체당 `LogFault` 1건). `SendOwnershipBaseline`·`SendVisibilityState`도 공유 배치를 try/finally로 비우고, 가시성 재진입에서 기준선 전송이 실패하면 `Seen`을 되돌려 다음 갱신이 재시도한다. `ClientConnected` 발화 시점(기준선·캐치업 이후)·캐치업 순서·와이어는 불변이다. 검증: `CatchupBaselineAtomicityTests` 2건(중간 예외 후 다음 수신자 무중복·첫 수신자 visible 롤백과 재시도 완전 기준선), 공유 배치+롤백 제거 되돌림 프로브 **2/2 실패**.
+**캐치업 기준선은 수신자 단위로 원자적이다(SEC-005, 0.31.1)**. `SendCatchup`은 서버 공유 배치가 아니라 호출 단위 `BatchBuffer`에 기준선을 쌓고 성공한 뒤 한 번 flush한다 — 중간 예외(파괴된 동적 오브젝트의 transform provider, `SendOwnerUpdate`/`SendSpawn`, 사용자 relevancy hook)로 중단되면 그 초안은 버려지고 **다음 수신자의 flush에 이전 수신자용 엔트리가 섞이지 않는다**. `_visible`/`_everVisible` 커밋도 해당 객체의 기준선이 배치에 실제로 들어간 뒤로 미루고 실패 시 되돌리므로, 받지 못한 객체가 가시성 집합에 남아 재진입 기준선을 영구 억제하는 phantom이 생기지 않는다. 동적 transform 해석은 owner 통보 전에 `TryGetSpawnTransform`으로 수행하고 실패한 객체만 건너뛰어 나머지 catch-up은 계속한다(`BaselineSkippedCount` + 객체당 `LogFault` 1건). `SendOwnershipBaseline`·`SendVisibilityState`도 **호출 단위 `BatchBuffer`**로 분리했고(SEC-006), 가시성 재진입에서 기준선 전송이 실패하면 `Seen`을 되돌려 다음 갱신이 재시도한다. 따라서 사용자 serializer가 `SetOwner`를 호출해 그 안에서 소유권 기준선이 먼저 flush/clear되더라도(중첩 호출), 바깥 수신자의 초안이 다른 수신자에게 섞이지 않는다. `ClientConnected` 발화 시점(기준선·캐치업 이후)·캐치업 순서·와이어는 불변이다. 검증: `CatchupBaselineAtomicityTests` 2건(중간 예외 후 다음 수신자 무중복·첫 수신자 visible 롤백과 재시도 완전 기준선), 공유 배치+롤백 제거 되돌림 프로브 **2/2 실패**.
 
 예산 연기 큐는 **연기 당시의 안정 connId 수신 멤버십 AND 송신 시 현재 `IsRelevant`**를 모두 만족해야 전달한다(64명 초과도 동일). 큐에 들어간 뒤 비관련으로 바뀐 연결에는 낡은 델타를 누출하지 않는다. ready 캐치업 직전에 **보고한 연결만** 기존 큐의 수신 대상에서 제거하며, 공통 `SendBaseline`(캐치업·씬/동적 가시성 재진입)과 `BroadcastSpawn`도 해당 netId/connId의 낡은 큐 전달을 무효화한다. 따라서 비관련 기간에 큐가 남아 있어도 새 전체상태 이후 예전 델타가 재생되지 않는다. 다른 준비된 연결의 연기 변경은 그대로 보존된다. 비관련 전환과 해제 시에도 해당 수신자만 제거하고, 마지막 수신자가 사라진 항목은 예산 해제를 기다리지 않고 즉시 삭제·풀 배열 반환한다(휴면·씬 유보만으로 수신자를 제거하지 않음). 큐 전체 삭제·와이어 변경은 없다.
 
@@ -163,6 +163,7 @@ server.UnloadScene("ForestStage");                // 해당 씬 등록 객체 �
 
 ## 변경 이력
 
+- 2026-12-01 — UNI-SEC-006: `SendOwnershipBaseline`·`SendVisibilityState` 의 기준선을 호출 단위 `BatchBuffer` 로 분리해 중첩 `SetOwner`/예외 시 수신자 간 잔여 혼입을 막았다. UNI-PERF-011: 사용자 relevancy·dormancy 훅 예외를 객체 단위로 격리해 복제 틱 전체 중단을 막고 `VisibilitySkippedCount` 로 관측한다. 0.31.2
 - 2026-10-28 — AUDIT-F06/F08/F17: 클라 세대/역할별 동적 미러 정리·실제 드라이버 구독 수명과 동적 자동 소유자의 승인/씬 유보 경계 동기화. 집중 EditMode 20/20·PlayMode 3/3(전수 결과와 구분).
 
 - 2026-10-27 — AUDIT-F12: 포화 메인 큐에서 detach cleanup 유실(dead-owner·플레이어 매핑·콜백 누락) 수정 — `TryQueueOnMain` 명시적 수락/거부·수락 연결 1회성 cleanup 예약 FIFO(포화 시 신규 입장 실제 거부로 유계)·승인 경로 예약 실패 가시화 문서화·회귀 추가

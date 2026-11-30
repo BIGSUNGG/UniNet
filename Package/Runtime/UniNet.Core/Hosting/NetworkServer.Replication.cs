@@ -86,7 +86,16 @@ namespace UniNet.Core.Hosting
                     // irrelevant to every connection — skip compare and send (restores the baseline on re-entry). The visibility
                     // pass also returns the inline low-64 recipient word it accumulated while deciding each connection (bit i ==
                     // connection i, exactly the min(C,64) scan it used to require afterwards).
-                    if (!UpdateVisibility(netId, entry, connections, out ulong relevantMask)) continue;
+                    ulong relevantMask;
+                    try
+                    {
+                        if (!UpdateVisibility(netId, entry, connections, out relevantMask)) continue;
+                    }
+                    catch (Exception fault)
+                    {
+                        ReportVisibilitySkip(netId, fault);
+                        continue;   // UNI-PERF-011 — this object is skipped for the frame, the rest of the tick still runs
+                    }
                     // R5 — the overflow slice (Array.Copy + arena cursor advance) is only needed once this object actually yields a
                     // candidate; every sub candidate of the object shares the same slice, so one lazy capture covers them all.
                     bool captured = false;
@@ -94,7 +103,18 @@ namespace UniNet.Core.Hosting
                     // Fresh candidates reuse this tick's visibility bits; deferred candidates also check current relevancy.
                     // Higher indexes read the object pass's shared words (no per-candidate rent/copy/return).
                     var policy = entry.Instance as IUniNetReplicationPolicy;
-                    if (policy != null && policy.IsNetworkDormant) continue;   // dormant — skip delta compare (flushing dormancy sends the accumulated changes)
+                    if (policy != null)
+                    {
+                        try
+                        {
+                            if (policy.IsNetworkDormant) continue;   // dormant — skip delta compare (flushing dormancy sends the accumulated changes)
+                        }
+                        catch (Exception fault)
+                        {
+                            ReportVisibilitySkip(netId, fault);
+                            continue;
+                        }
+                    }
 
                     float hz = policy?.NetworkUpdateFrequencyHz ?? 0f;
                     for (byte subId = 0; subId < entry.Subs.Length; subId++)
@@ -644,6 +664,18 @@ namespace UniNet.Core.Hosting
             if ((bits & 0x0000_0003UL) == 0) { index += 2; bits >>= 2; }
             if ((bits & 0x0000_0001UL) == 0) index += 1;
             return index;
+        }
+
+        /// <summary>
+        /// UNI-PERF-011 — one object skipped this tick because a user visibility/dormancy hook faulted. The fault is
+        /// throttled per object and counted; the tick keeps replicating the other objects instead of aborting entirely.
+        /// </summary>
+        private void ReportVisibilitySkip(ulong netId, Exception fault)
+        {
+            _visibilitySkipped++;
+            if (LogThrottle.ReportVisibilityFault(netId))
+                UniNetEnvironment.LogFault(new InvalidOperationException(
+                    $"UniNet 가시성 스킵 — 사용자 훅 예외 (netId {netId}).", fault));
         }
 
         private void EnsureBatchLists(int count)

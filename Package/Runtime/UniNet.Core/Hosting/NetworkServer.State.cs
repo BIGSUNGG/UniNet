@@ -94,6 +94,7 @@ namespace UniNet.Core.Hosting
         private long _deferredCoalesced;   // FR-06 — deferrals merged into a retained latest-full-state entry
         private long _deferredForcedSends;   // FR-06 — entries force-sent past the budget because the queue hit the cap
         private long _baselineSkipped;   // SEC-005 — baseline objects skipped by a policy/transform fault (fault-logged, counter is public)
+        private long _visibilitySkipped;   // UNI-PERF-011 — objects skipped for a tick by a visibility/dormancy hook fault (counter is public)
 
         // UNI-PERF-007 — candidates released after a tick are reused instead of re-allocated (a changed sub used to allocate one
         // DeferredDelta per tick). Only non-queued candidates ever enter; queued ones keep their payloads and words.
@@ -213,8 +214,9 @@ namespace UniNet.Core.Hosting
         // per-object ordering is preserved. Main-thread only; flushed by the enclosing operation (or at the byte cap).
         // CONTRACT: every IUniNetSystemChannel implementation must decode wire 13 (SendReplicateBatch) — it already carries the
         // tick's deltas, and it now also carries baselines, so a stubbed batch sender loses join state.
+        // SEC-006 — each baseline call owns a LOCAL BatchBuffer; a shared one let a nested ownership baseline flush another
+        // recipient's draft. Local buffers also make an exception discard the draft for free.
         private const int BaselineBatchBytes = 1000;   // same per-message cap as the tick batch
-        private readonly BatchBuffer _baselineBatch = new();
 
         /// <summary>Wire size cap per batch message — stays well under a single UDP datagram (Sequenced delivery cannot fragment; batched deltas are tiny, so this bound is never hit in practice).</summary>
         internal const int MaxReplicateBatchBytes = 1000;

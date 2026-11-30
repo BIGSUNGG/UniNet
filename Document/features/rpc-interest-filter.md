@@ -51,6 +51,7 @@ Debug.Log($"RPC 브로드캐스트 건너뜀 {UniNetEnvironment.Server.Broadcast
 - **판정 단위**: 게임 RPC 만 대상(`methodId >= UniNetWireIds.ReservedMethodIdBoundary` = 64). 시스템 와이어(7/8/10/12/15 등)는 그대로 통과한다. 페이로드 앞 8바이트가 netId(생성기 인코딩 계약)이므로 본문 파싱 없이 읽는다.
 - **프레임 내 캐시**: 판정 결과를 `(연결, 오브젝트)` 키로 캐시하고 **매 복제 틱 시작**(`TickReplicationCore`)에 비운다. 한 프레임에 같은 오브젝트로 브로드캐스트가 여러 번 나가도 판정은 1회다. 캐시 상한 32K 항목, 넘으면 전체 비움. 캐시는 **첫 필터 판정 때 할당**되므로 꺼져 있으면 존재하지 않고, **송신 경로와 같은 메인 스레드에서만** 읽고 쓴다(판정을 지우는 복제 틱과 같은 스레드 → 잠금 없음). 다른 스레드가 읽는 건 `BroadcastSkippedCount` 뿐이며 `Volatile`/`Interlocked` 로 발행한다.
 - **필터 예외**: 그 브로드캐스트는 **그 연결로 전송하지 않고** `BroadcastSkippedCount` 를 증가시키고 `(연결,오브젝트)` 최초 1회 + 전역 5초 1회로 스로틀 로그를 남긴다. 예외가 프레임을 중단시키지 않는다(다음 연결·다음 브로드캐스트는 계속 진행).
+- **가시성·휴면 훅 예외는 객체 단위로 격리된다(UNI-PERF-011, 0.31.2)**: 복제 틱이 `UpdateVisibility`(그 안의 `IUniNetReplicationPolicy.IsNetworkRelevant`)·`IsNetworkDormant` 를 객체별 try/catch 로 호출한다. 예외 객체는 그 틱만 건너뛰고(`VisibilitySkippedCount` + 객체당 5초 스로틀 `LogFault` 1건) 나머지 객체의 델타·배치는 계속 전송된다. 이전에는 훅 하나의 예외가 `TickReplication` 전체를 중단시켰다.
 - **비용**: 켜져 있을 때 연결·오브젝트당 프레임 1회 `transform.position` 읽기 + 셀 정수 변환. 꺼져 있으면 `ServerConnection.Channel` 이 옵션 두 개(`ReceiverFilter` null-coalescing 검사, `NetworkProfiling.Enabled`)를 읽고 마스크를 비교한 뒤 `RawChannel` 을 그대로 돌려준다 — 데코레이터 생성·판정 캐시 할당 0.
 - **옵션 변경 시점**: 옵션은 **매 송신 시** 읽는다(채널 getter 가 마스크 변화를 보고 데코레이터 체인을 재구성). 세션 도중 `Enabled` 를 바꿔도 다음 송신부터 적용되며, 이전에 연결된 커넥션이 옛 체인에 묶이지 않는다.
 - **DRPC 위임 지점**: 판정 인터페이스는 `IReceiverFilterAdapter` 하나이고, DRPC 가 RPC-F11(수신자 필터) API 를 동봉하면 `NetworkServer` 내부 판정 대신 그 API 로 위임하는 어댑터 1개를 끼우면 된다(브로드캐스트 경로의 나머지는 불변).
@@ -98,6 +99,7 @@ UniNetManager.InterestFilter.ExitPolicy = InterestExitPolicy.Hide;   // 기본 K
 
 ## 변경 이력
 
+- 2026-12-01 — UNI-PERF-011: 가시성·휴면 훅 예외를 객체 단위로 격리해 복제 틱 전체 중단을 막고 `VisibilitySkippedCount` 로 관측한다. 0.31.2
 - 2026-11-29 — 최초 구현 (F01, 기본 OFF, 와이어·생성 코드 불변)
 - 2026-11-29 — 라운드 2 리뷰 반영: 옵션 주석·문서 비용 문구를 실제(매 송신 옵션 재읽기)에 맞추고, 반경 유도 문구를 코드(floor·짝수 1 감소·상한 33)로 정정, 자기 오브젝트 특례 분기 제거(동작 불변 — 반경 0 테스트가 고정), 판정 캐시 지연 할당(OFF 할당 0), 테스트 3종 추가(시스템 와이어 통과·반경 표·off 채널 `ReferenceEquals`)
 - 2026-11-29 — 라운드 3 SEC-004: `server.InterestFilter` 에 `null` 을 대입하면 `ReceiverFilter` getter 가 `InterestFilter.Enabled` 를 그대로 읽어 `NullReferenceException` 을 던졌다 — `InterestFilterOptions` 는 순수 C# 클래스라 유니티 파괴 예외가 아니다(필터 예외 격리 밖 — 다음 송신이 깨지고 연결이 끊겼다). getter 를 `InterestFilter?.Enabled == true` 로 바꿔 null 을 "옵션 없음"으로 읽는다 — 필터 off, 데코레이터 미생성, 레거시 경로. setter 예외(계약 파괴) 대신 읽기 측 방어를 택했다. 회귀 1종 추가.

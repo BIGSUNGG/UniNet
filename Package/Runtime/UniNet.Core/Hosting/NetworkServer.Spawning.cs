@@ -264,24 +264,17 @@ namespace UniNet.Core.Hosting
         {
             if (!IsRelevant(entry, conn, netId)) return;   // an irrelevant recipient keeps the existing baseline contract — the relevance re-entry re-sends full state (SendBaseline); a hook- or cull-rejected connection must not receive state here
             InvalidateDeferredRecipient(netId, conn.ConnId);
-            try
+            // SEC-006 — per-call batch: a user serializer here may call SetOwner and nest another ownership baseline.
+            var batch = new BatchBuffer();
+            for (byte subId = 0; subId < entry.Subs.Length; subId++)
             {
-                for (byte subId = 0; subId < entry.Subs.Length; subId++)
-                {
-                    var handler = entry.Subs[subId].Replication;
-                    if (handler == null || !handler.HasFields) continue;
-                    byte[] state = TryWriteFull(handler, entry.Subs[subId].Instance, isOwner);   // fault-isolated — a throwing user serializer skips that sub-object, not the whole pass
-                    if (state != null && state.Length > 0)   // null when conditions filter every field out — also null on a serializer fault
-                        AddBaseline(conn, _baselineBatch, netId, subId, handler.MethodId, state);
-                }
-                FlushBaseline(conn, _baselineBatch);
+                var handler = entry.Subs[subId].Replication;
+                if (handler == null || !handler.HasFields) continue;
+                byte[] state = TryWriteFull(handler, entry.Subs[subId].Instance, isOwner);   // fault-isolated — a throwing user serializer skips that sub-object, not the whole pass
+                if (state != null && state.Length > 0)   // null when conditions filter every field out — also null on a serializer fault
+                    AddBaseline(conn, batch, netId, subId, handler.MethodId, state);
             }
-            finally
-            {
-                // SEC-005 — one object's baseline shares the server buffer, so a fault must discard the remainder here; a
-                // leftover would ride the next recipient's flush.
-                _baselineBatch.Clear();
-            }
+            FlushBaseline(conn, batch);
         }
 
         /// <summary>Encodes one isOwner variant of the per-sub spawn state — the same bytes SendSpawnState has always produced.</summary>

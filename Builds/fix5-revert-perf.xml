@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="1" result="Failed(Child)" total="1" passed="0" failed="1" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-11-30 20:36:14Z" end-time="2026-11-30 20:36:14Z" duration="0.1166597">
+  <test-suite type="TestSuite" id="1000" name="Sandbox" fullname="Sandbox" runstate="Runnable" testcasecount="522" result="Failed" site="Child" start-time="2026-11-30 20:36:14Z" end-time="2026-11-30 20:36:14Z" duration="0.116660" total="1" passed="0" failed="1" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="EditMode" />
+    </properties>
+    <failure>
+      <message><![CDATA[One or more child tests had errors]]></message>
+    </failure>
+    <test-suite type="Assembly" id="1613" name="UniNet.Tests.EditMode.dll" fullname="C:/Projects/DS/UniNet/Sandbox/Library/ScriptAssemblies/UniNet.Tests.EditMode.dll" runstate="Runnable" testcasecount="522" result="Failed" site="Child" start-time="2026-11-30 20:36:14Z" end-time="2026-11-30 20:36:14Z" duration="0.101862" total="1" passed="0" failed="1" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="63368" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <failure>
+        <message><![CDATA[One or more child tests had errors]]></message>
+      </failure>
+      <test-suite type="TestSuite" id="1614" name="UniNet" fullname="UniNet" runstate="Runnable" testcasecount="522" result="Failed" site="Child" start-time="2026-11-30 20:36:14Z" end-time="2026-11-30 20:36:14Z" duration="0.091246" total="1" passed="0" failed="1" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <failure>
+          <message><![CDATA[One or more child tests had errors]]></message>
+        </failure>
+        <test-suite type="TestSuite" id="1615" name="Tests" fullname="UniNet.Tests" runstate="Runnable" testcasecount="522" result="Failed" site="Child" start-time="2026-11-30 20:36:14Z" end-time="2026-11-30 20:36:14Z" duration="0.084085" total="1" passed="0" failed="1" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <failure>
+            <message><![CDATA[One or more child tests had errors]]></message>
+          </failure>
+          <test-suite type="TestFixture" id="1606" name="VisibilityFaultIsolationTests" fullname="UniNet.Tests.VisibilityFaultIsolationTests" classname="UniNet.Tests.VisibilityFaultIsolationTests" runstate="Runnable" testcasecount="1" result="Failed" site="Child" start-time="2026-11-30 20:36:14Z" end-time="2026-11-30 20:36:14Z" duration="0.073381" total="1" passed="0" failed="1" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <failure>
+              <message><![CDATA[One or more child tests had errors]]></message>
+            </failure>
+            <test-case id="1607" name="가시성_훅_예외는_해당_객체만_건너뛰고_같은_틱의_다른_객체_복제는_계속된다" fullname="UniNet.Tests.VisibilityFaultIsolationTests.가시성_훅_예외는_해당_객체만_건너뛰고_같은_틱의_다른_객체_복제는_계속된다" methodname="가시성_훅_예외는_해당_객체만_건너뛰고_같은_틱의_다른_객체_복제는_계속된다" classname="UniNet.Tests.VisibilityFaultIsolationTests" runstate="Runnable" seed="1581492372" result="Failed" start-time="2026-11-30 20:36:14Z" end-time="2026-11-30 20:36:14Z" duration="0.060000" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <failure>
+                <message><![CDATA[  훅 예외는 객체 단위로 격리되어 틱 전체를 중단하지 않는다
+  Expected: No Exception to be thrown
+  But was:  <System.InvalidOperationException: PERF-011 probe fault (user relevancy hook)
+  at UniNet.Tests.VisibilityFaultIsolationTests+FaultingRelevancyProbe.IsNetworkRelevant (System.Int64 viewerConnId) [0x00018] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\VisibilityFaultIsolationTests.cs:100 
+  at UniNet.Core.Hosting.NetworkServer.IsRelevant (UniNet.Core.Hosting.NetworkServer+ServerObjectEntry entry, UniNet.Core.Hosting.NetworkServer+ServerConnection conn, System.UInt64 netId, UniNet.Core.Hosting.NetworkServer+SpawnPose& pose, UniNet.Core.Hosting.NetworkServer+VisibilityLink& link) [0x00011] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Visibility.cs:123 
+  at UniNet.Core.Hosting.NetworkServer.UpdateVisibility (System.UInt64 netId, UniNet.Core.Hosting.NetworkServer+ServerObjectEntry entry, System.Collections.Generic.IReadOnlyList`1[T] conns, System.UInt64& lowMask) [0x000c5] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Visibility.cs:175 
+  at UniNet.Core.Hosting.NetworkServer.TickReplicationCore (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x0009a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:89 
+  at UniNet.Core.Hosting.NetworkServer.TickReplication (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x0001a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:55 
+  at UniNet.Tests.VisibilityFaultIsolationTests+<>c__DisplayClass6_0.<가시성_훅_예외는_해당_객체만_건너뛰고_같은_틱의_다른_객체_복제는_계속된다>b__0 () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\VisibilityFaultIsolationTests.cs:62 
+  at NUnit.Framework.Constraints.ThrowsConstraint+VoidInvocationDescriptor.Invoke () [0x00000] in <f577cd9686154d6ab10efd7e65e64366>:0 
+  at NUnit.Framework.Constraints.ThrowsConstraint+ExceptionInterceptor.Intercept (System.Object invocation) [0x00041] in <f577cd9686154d6ab10efd7e65e64366>:0 >
+]]></message>
+                <stack-trace><![CDATA[at UniNet.Tests.VisibilityFaultIsolationTests.가시성_훅_예외는_해당_객체만_건너뛰고_같은_틱의_다른_객체_복제는_계속된다 () [0x000e1] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\VisibilityFaultIsolationTests.cs:62
+]]></stack-trace>
+              </failure>
+              <output><![CDATA[Saving results to: C:/Projects/DS/UniNet/Builds/fix5-revert-perf.xml
+]]></output>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>
