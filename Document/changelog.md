@@ -3,6 +3,12 @@
 의미 있는 모든 변경(기능 추가/수정/제거, 규약, 구조, 하네스)을 기록한다.
 형식: 날짜 그룹 아래 `### Added / Changed / Removed / Fixed`. 최신 날짜가 위로 오게 관리한다.
 
+## [2026-12-01]
+
+### Added
+
+- **UNI-F02b — 관심 이탈 정책(기본 Keep)** — 관심 밖으로 나간 오브젝트의 클라이언트 인스턴스 처리 방식을 정하는 `InterestFilterOptions.ExitPolicy`(`InterestExitPolicy { Keep, Hide }`, 기본 `Keep`)를 추가했다. `Keep` 은 F02b 이전과 동일(숨김 신호 0·와이어 16 미사용·클라이언트는 마지막 상태 유지). `Hide` 는 이탈한 연결에만 와이어 16 `[netId][visible=false]` 를 ReliableOrdered 1회 보내고 재진입 시 `visible=true` → 기존 스폰 기준선 순서로 복구하며, 클라이언트는 `UniNetSpawn.ApplyVisibility` 로 `Renderer` 만 끈다(파괴/재스폰 없음). 소유 연결의 오브젝트는 숨기지 않고(소유권 예외) 숨겨진 연결로 소유권이 넘어오면 즉시 show, 연결 해제·파괴 시 `_hidden` 장부를 정리한다. 새 시스템 전송은 `IUniNetSystemChannel.SendVisibility` 기본 no-op + `SystemChannelDecorator`/`ProfiledSystemChannel` 전달·9바이트 계상. 문서: [[features/rpc-interest-filter]]·`README.md`·`skills/uninet/SKILL.md`·`Package/CHANGELOG.md` 0.31.0. 검증: `InterestExitPolicyTests` 4건(기본 Keep 불변·Hide 1회 후 미전송·재진입 show→기준선→델타 복구·소유권 예외).
+
 ## [2026-11-30]
 
 ### Added

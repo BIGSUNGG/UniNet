@@ -2,7 +2,7 @@
 
 - **상태**: 구현됨 (기본 OFF)
 - **최초 작성**: 2026-11-29
-- **마지막 갱신**: 2026-11-29
+- **마지막 갱신**: 2026-12-01
 
 ## 개요
 
@@ -18,6 +18,7 @@ UniNetManager.InterestFilter.Enabled = true;
 UniNetManager.InterestFilter.CellSize = 64f;            // 관심 반경 판정에 쓰는 격자 셀 크기(월드 단위)
 UniNetManager.InterestFilter.MaxCellsPerObject = 9;     // 자기 셀 + 이웃 = 3×3
 UniNetManager.InterestFilter.IncludeUnspawnedObservers = false;
+UniNetManager.InterestFilter.ExitPolicy = InterestExitPolicy.Keep;   // 이탈 정책 — 기본 Keep(F02b)
 
 await UniNetManager.ServerAsync(7777);
 
@@ -60,11 +61,40 @@ Debug.Log($"RPC 브로드캐스트 건너뜀 {UniNetEnvironment.Server.Broadcast
 
 따라서 **필터는 서버 측 관심 컬링(그리드 가시성 등)과 함께 켜는 것을 전제**한다: 클라이언트가 그 오브젝트를 관찰하지 않는다면 그 오브젝트의 RPC 를 받을 이유도 없다는 계약이다. 그리드 없이 필터만 켜면, 클라이언트에 여전히 스폰되어 있는 원거리 오브젝트로의 지향 RPC 가 드롭될 수 있다. DRPC RPC-F11 이 동봉되면 이 제약은 사라진다.
 
+## 관심 이탈 정책 (F02b)
+
+F01 의 격자 가시성은 관심 밖으로 나간 오브젝트를 **그 연결의 가시 집합에서 제거**한다(파괴 신호는 보내지 않는다). 클라이언트에는 마지막 상태의 인스턴스가 남고 이후 델타·복제는 오지 않는다. F02b 는 이 남은 인스턴스를 서버가 어떻게 다룰지 정한다.
+
+```csharp
+UniNetManager.InterestFilter.ExitPolicy = InterestExitPolicy.Hide;   // 기본 Keep
+```
+
+| 값 | 동작 |
+|---|---|
+| `Keep` (기본) | F02b 이전과 동일. 숨김 신호 없음 · 클라이언트는 마지막 상태를 유지한다. 와이어 16 미사용. |
+| `Hide` | 이탈한 연결에만 `[netId:u64][visible=false]`(와이어 16)를 1회 보낸다. 재진입 시 `visible=true` → 기존 가시성 기준선(스폰) 순서로 복구한다. |
+
+규칙:
+
+- **연결 한정**: 숨김/해제 신호는 그 연결에만 간다(브로드캐스트 아님). 반복 틱에도 재전송하지 않는다(`_hidden` 집합이 1회를 보장).
+- **`Keep` 은 무변경**: `ExitPolicy != Hide` 면 숨김 장부를 만들지도, 와이어 16 을 쓰지도 않는다.
+- **소유권 예외**: `entry.OwnerConnId` 인 연결의 오브젝트는 이탈해도 숨기지 않는다(자기 캐릭터가 사라지면 조작 불가). 소유권이 숨겨진 연결로 넘어오면 `SetOwner`/`ReassignOwnership` 이 즉시 `visible=true` 를 보낸다.
+- **정리**: 연결 해제 시 `_hidden` 의 그 연결 항목, 오브젝트 파괴 시 모든 연결의 숨김 집합에서 netId 를 제거한다(파괴 신호 뒤 재사용 netId 로 Hide 가 새지 않게).
+- **전송 경로**: 와이어 16 은 ReliableOrdered 시스템 메시지다. `Show` 는 재진입 기준선보다 **먼저** 같은 레인에 들어가므로 클라이언트는 보이는 상태에서 기준선을 적용한다. `IUniNetSystemChannel.SendVisibility` 는 기본 no-op 이고, `SystemChannelDecorator`/`ProfiledSystemChannel` 이 전달·계상(9바이트, System 채널)한다 — 새 시스템 와이어를 추가할 때 데코레이터 전달을 빠뜨리면 조용히 사라진다.
+- **클라이언트 표현**: `UniNetSpawn.ApplyVisibility` 가 인스턴스의 `Renderer`(비활성 자식 포함)를 끄고/켠다. 콜라이더·로직·인스턴스는 그대로 두므로 재진입 기준선이 기존 인스턴스에 적용된다(재인스턴스화 없음).
+- **비용**: `Keep` 은 옵션 비교 1회 외 0(와이어·장부 없음). `Hide` 는 이탈/재진입 전이에서만 집합 연산 1회 + 9바이트 1건.
+
+### 알려진 한계 — Hide 는 렌더만 끈다
+
+숨김은 클라이언트 표현(렌더러)만 끄므로, 그 오브젝트로 향하는 **지향 RPC**(`To(connId)`/`ToOwner()`)는 계속 도착해 핸들러가 실행될 수 있다. F01 브로드캐스트 필터와 함께 켜면 브로드캐스트는 이미 걸러지고, 지향 전송의 차단은 DRPC RPC-F11(수신자 필터)의 몫이다.
+
 ## 테스트 / 검증
 
 `Sandbox/Assets/Tests/EditMode/InterestFilterTests.cs` 10종 — 기본값 계약, off 일 때 수신자 수 불변·`ReferenceEquals` 로 채널 원본 동일(데코레이터 할당 0), on 일 때 관심 셀 밖 연결 제외, 자기 오브젝트 반경 0 포함, 미스폰 연결 기본 제외 + `IncludeUnspawnedObservers` 포함, 어댑터 예외 시 전송 0 + 카운터(프레임 계속), 프레임 내 캐시로 판정 1회, 시스템 와이어(`methodId < 64`)는 필터가 켜져도 판정 없이 통과, `MaxCellsPerObject` → 반경 표(1~8→0·9→1·25→2·1089→16·상한), `InterestFilter = null` 대입 후 판정·브로드캐스트·채널 선택이 모두 예외 없이 레거시 경로로 통과(SEC-004).
 
 2026-11-29: 위 9종 통과(Unity 배치 EditMode 전체 424케이스·`Builds/tests-editmode-round2-fix2.xml`; 최초 구현 증거는 `Builds/tests-editmode-round2-f01.xml`). OFF 판정 캐시 할당 0 계약은 `AuditRound2ContractTests` 가 리플렉션으로 따로 고정한다.
+
+`Sandbox/Assets/Tests/EditMode/InterestExitPolicyTests.cs` 4종 — 기본 `Keep` 이 숨김·파괴·추가 기준선을 만들지 않음, `Hide` 가 이탈 시 숨김 1회 후 델타 미전송, 재진입 시 show → 기준선 → 델타 순서 복구, 소유 중 오브젝트의 Hide 금지.
 
 ## 변경 이력
 

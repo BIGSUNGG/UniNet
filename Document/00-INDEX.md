@@ -28,7 +28,7 @@
 - [[features/movement-prediction|movement-prediction]] — 이동 예측: 게임 정의 입력·상태 구조체·고정 스텝 CSP&R·점프/대시/구르기/텔레포트 (구현됨 — ADR-0013·0037·0038)
 - [[features/custom-netserialize|custom-netserialize]] — 커스텀 필드 직렬화: [Replicated(Serializer)] 정적 Write/Read 계약·양자화 (구현됨 — 제너레이터 0.1.9, ADR-0020)
 - [[features/network-statistics|network-statistics]] — 네트워크 통계: 트래픽 카운터(페이로드 바이트)·RTT 프로브·큐 깊이 (구현됨 — 제너레이터 0.2.4, ADR-0029)
-- [[features/rpc-interest-filter|rpc-interest-filter]] — RPC 관심 필터: 브로드캐스트를 관심 셀·스폰 여부로 거르는 옵션(기본 OFF)·IReceiverFilterAdapter 위임 지점 (구현됨 — F01)
+- [[features/rpc-interest-filter|rpc-interest-filter]] — RPC 관심 필터: 브로드캐스트를 관심 셀·스폰 여부로 거르는 옵션(기본 OFF)·IReceiverFilterAdapter 위임 지점 (구현됨 — F01) + 관심 이탈 정책 `ExitPolicy`(Keep 기본/Hide, 와이어 16) (구현됨 — F02b)
 - [[features/network-profiler|network-profiler]] — 네트워크 프로파일러·오버레이: 프레임/채널/오브젝트/RPC/연결별 송신 분해·직렬화 시간·OnGUI 오버레이·CSV (기본 OFF — F09)
 - [[features/fastarray-delta|fastarray-delta]] — 배열/리스트 요소 델타 동기화: 옵 인코딩·섀도 diff (구현됨 — 제너레이터 0.2.1, ADR-0020)
 - [[features/snapshot-tick-interpolation|snapshot-tick-interpolation]] — 스냅샷 틱 스탬프와 서버 시간축 보간: 배치 트레일러 8바이트 서버 시각·`NetworkServer.StampSnapshotTime`(기본 OFF)·`UniNetSnapshotClock` 앰비언트 적용 (구현됨 — 제너레이터 0.3.2, ADR-0060)
