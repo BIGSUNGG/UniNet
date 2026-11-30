@@ -43,7 +43,7 @@ for f in "$PKG_ROOT/Runtime/Dependencies/"*.dll; do
 	LIB_COUNT=$((LIB_COUNT + 1))
 	[ -f "$f.meta" ] || LIB_META=$((LIB_META + 1))
 done
-[ "$LIB_COUNT" -eq 14 ] || bad "lib DLL ${LIB_COUNT}종 (기대 14)"
+[ "$LIB_COUNT" -eq 17 ] || bad "lib DLL ${LIB_COUNT}종 (기대 17)"
 [ "$LIB_META" -eq 0 ] || bad "lib DLL 중 .meta 없는 것 ${LIB_META}개"
 GEN_COUNT=0
 for f in "$PKG_ROOT/Runtime/UniNet.Unity/Analyzers/"*.dll; do

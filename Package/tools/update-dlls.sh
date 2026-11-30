@@ -30,7 +30,7 @@ declare -A VERSIONS=(
   [MessageProtocol.Core]=3.6.4
   [LiteNetLib]=2.1.4
   [BouncyCastle.Cryptography]=2.7.0
-  # DRPC 3.9.0 관측성(Meter/ActivitySource) 하드 의존 — Unity 6000.0 Managed 미제공이라 동봉 필수
+  # DRPC 관측성(Meter/ActivitySource) 하드 의존 — Unity 6000.0 Managed 미제공이라 동봉 필수
   [System.Diagnostics.DiagnosticSource]=8.0.1
   [System.Runtime.CompilerServices.Unsafe]=6.0.0
 )
@@ -50,7 +50,7 @@ for pkg in Communication.Network.RUDP.Client Communication.Network.RUDP.Server C
   extract "$pkg" "lib/netstandard2.1/*.dll" "$DEPS"
 done
 extract BouncyCastle.Cryptography "lib/netstandard2.0/*.dll" "$DEPS"
-# DRPC 3.9.0·Communication 3.0.0 은 System.Diagnostics.DiagnosticSource(Activity/Meter)를 직접 참조하고
+# DRPC·Communication 은 System.Diagnostics.DiagnosticSource(Activity/Meter)를 직접 참조하고
 # 그 netstandard2.0 빌드가 System.Runtime.CompilerServices.Unsafe 를 요구한다 — 두 DLL 모두 동봉한다.
 extract System.Diagnostics.DiagnosticSource "lib/netstandard2.0/*.dll" "$DEPS"
 extract System.Runtime.CompilerServices.Unsafe "lib/netstandard2.0/*.dll" "$DEPS"
