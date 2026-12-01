@@ -328,6 +328,31 @@ namespace UniNet.Core.Hosting
             }
         }
 
+        /// <summary>
+        /// UNI-PERF-013 — the four policy members the replication tick schedules on, read ONCE per object (object pass) or once
+        /// per candidate (delivery pass) through <c>TryReadPolicy</c>. <see cref="None"/> carries the same defaults the tick used
+        /// when an object has no policy (<c>policy?.</c>-null-coalescing values), so call sites never branch on policy presence.
+        /// </summary>
+        private readonly struct ReplicationPolicyView
+        {
+            public static readonly ReplicationPolicyView None = new(null, 0f, Delivery.ReliableOrdered, 1f, false);
+
+            public readonly IUniNetReplicationPolicy Policy;
+            public readonly float UpdateFrequencyHz;
+            public readonly Delivery Delivery;
+            public readonly float Priority;
+            public readonly bool Dormant;
+
+            public ReplicationPolicyView(IUniNetReplicationPolicy policy, float updateFrequencyHz, Delivery delivery, float priority, bool dormant)
+            {
+                Policy = policy;
+                UpdateFrequencyHz = updateFrequencyHz;
+                Delivery = delivery;
+                Priority = priority;
+                Dormant = dormant;
+            }
+        }
+
         /// <summary>One delta candidate — EnqueuedAt anchors starvation; RelevantMask and SortScore are tick-local (the low 64 bits of visibility and the effective priority), Recipients survives deferral.</summary>
         private sealed class DeferredDelta
         {
@@ -356,6 +381,12 @@ namespace UniNet.Core.Hosting
                     : (RelevantOverflow[OverflowOffset + index / 64 - 1] & (1ul << (index % 64))) != 0;
 
             public bool Queued;   // only retained queue entries may keep pooled words after a tick aborts
+
+            // UNI-PERF-013 — the compare that produced this candidate as a (before, advanced) pair: the reference the sub held
+            // immediately BEFORE the compare, and the fresh array the compare assigned (the generated compare never mutates in
+            // place). A candidate whose hook faulted hands the pair back so the next tick re-produces the identical delta — but
+            // only while `Advanced` is still the sub's current reference, so a fresher delta's baseline is never undone.
+            public (object[] Before, object[] Advanced)? SnapshotRollback;
 
             public bool HasRecipients()
             {
@@ -405,6 +436,7 @@ namespace UniNet.Core.Hosting
             item.Owner = null;
             item.Others = null;
             item.SenderType = null;
+            item.SnapshotRollback = null;
             item.Queued = false;
             _deltaPool.Push(item);
         }

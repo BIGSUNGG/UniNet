@@ -1,3 +1,12 @@
+## 0.31.5
+
+**사용자 훅 격리를 부류 전체로 닫고 스킵된 델타를 재시도한다(UNI-PERF-013) — 와이어·공개 API 불변.**
+
+### Fixed
+
+- **사용자 훅 격리가 개별 호출부에만 적용(UNI-PERF-013, 감사)** — PERF-011(1차)·PERF-012(전달) 라운드가 같은 부류를 조금씩 남겼다: 1차 객체 루프의 `policy?.NetworkUpdateFrequencyHz`·`NetworkReplicationDelivery`·`NetworkPriority`(3곳), `ForceSendHeld` 의 `IsRelevant`, 그리고 틱 `try` **밖**에서 도는 `RefreshGrid` 의 `GetSpawnTransform`. 하나라도 던지면 그 틱이 중단되거나 같은 틱의 델타가 flush 되지 않았다. 이제 사용자 정책 접근은 **단일 안전 경로** `TryReadPolicy` 로 통일된다: 1차 패스는 객체당 네 스케줄 멤버(`NetworkUpdateFrequencyHz`·`NetworkReplicationDelivery`·`NetworkPriority`·`IsNetworkDormant`)를 델타 생산 **이전**에 한 번에 읽고, 전달 패스는 후보당 전달 모드·휴면을 다시 읽으며(연기는 생산 틱을 넘어 살아남는다), `IsRelevant` 계열은 항상 격리된 단위 안에서만 호출된다 — `ForceSendHeld` 의 수신자 루프는 수신자별로, `RefreshGrid` 는 스폰 훅 예외 시 격자 버킷 대신 `_gridAlwaysRelevant` 로 fail-open(격자 이전 판정과 동일)한다. 훅 6종이 어느 경로에서 던져도 틱은 완주하고 틱 꼬리 배치 flush 도 실행된다. 관측: `VisibilitySkippedCount`(1차·그리드 갱신)/`DeliverySkippedCount`(전달) + 객체·서브당 5초 스로틀 `LogFault` 1건 — 새 공개 API 는 없다. 채널 송신 예외는 종전대로 틱을 중단시킨다(사용자 콜백이 아닌 전송 실패).
+- **스킵된 델타의 조용한 유실(UNI-PERF-013, 감사)** — 이전 계약은 스킵된 후보를 `RetireDelta`+`Clear` 로 버려, 필드가 다시 바뀔 때까지 수신자가 발산했다(스냅샷은 이미 전진). 이제 델타 후보가 compare 의 `(Before, Advanced)` 스냅샷 쌍을 들고 다니고(생성 compare 는 항상 새 배열을 할당하므로 참조 복원이 정확한 되돌림), 전달 패스가 아무 수신자에게도 보내지 않은 채(`spent == 0`) 스킵하면 스냅샷이 여전히 `Advanced` 인 경우 `Before` 로 되돌려 **다음 틱 compare 가 같은 델타를 다시 만든다**. 두 경계는 의도적이다: 같은 키의 보존 항목이 이미 있으면 그 항목이 재시도이고, 부분 전달(`spent > 0`)된 후보는 전진 스냅샷을 유지한다(되돌리면 수신자가 이미 적용한 컬렉션 op 델타가 재생된다). 1차 패스 스킵은 compare 이전에 끝나 스냅샷이 전진하지 않으므로 되돌림 없이 다음 틱에 재생성된다. 문서: `Document/features/replication-batching-delivery.md`·`Document/features/rpc-interest-filter.md`. 검증: `ReplicationHookIsolationTests` 8건(훅 6종 파라미터화 — 각 케이스에서 틱 완주·같은 틱 타 객체 델타/배치 flush·훅 시도 1회·스킵 카운터·다음 틱 재시도, 연기 후보 스냅샷 되돌림, 그리드 스폰 훅 격리), 되돌림 프로브 **8/8 실패**(`Builds/perf13-revert.xml` — 격리 catch 3곳을 `throw;` 로 치환), EditMode 531(530 passed / 0 failed / 1 skipped), `error CS` 0, 2proc 8/8, `validate-package.sh --tag v0.31.5` PASS.
+
 ## 0.31.4
 
 **전달 패스 사용자 훅 예외 격리(UNI-PERF-012) — 와이어·기존 공개 동작 불변.**

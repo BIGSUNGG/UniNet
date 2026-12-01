@@ -59,7 +59,21 @@ namespace UniNet.Core.Hosting
             {
                 if (entry.Instance is IUniNetSpawnTransform transform)
                 {
-                    transform.GetSpawnTransform(out float px, out _, out float pz, out _, out _, out _, out _);
+                    // UNI-PERF-013 — the spawn hook is user code and this refresh runs OUTSIDE the tick's try/finally, so a
+                    // throw here used to kill the whole tick before a single delta was built or flushed. It now costs this
+                    // object's grid membership only, counted and throttled like every other hook skip, and the object falls
+                    // back to the pre-grid verdict (always relevant) rather than becoming invisible everywhere.
+                    float px, pz;
+                    try
+                    {
+                        transform.GetSpawnTransform(out px, out _, out pz, out _, out _, out _, out _);
+                    }
+                    catch (Exception fault)
+                    {
+                        ReportVisibilitySkip(netId, fault);
+                        _gridAlwaysRelevant.Add(netId);
+                        continue;
+                    }
                     var key = ((int)Math.Floor(px / _gridCellSize), (int)Math.Floor(pz / _gridCellSize));
                     if (!_gridBuckets.TryGetValue(key, out var bucket))
                     {

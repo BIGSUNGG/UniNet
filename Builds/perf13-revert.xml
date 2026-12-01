@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="8" result="Failed(Child)" total="8" passed="0" failed="8" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.2302141">
+  <test-suite type="TestSuite" id="1000" name="Sandbox" fullname="Sandbox" runstate="Runnable" testcasecount="531" result="Failed" site="Child" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.230214" total="8" passed="0" failed="8" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="EditMode" />
+    </properties>
+    <failure>
+      <message><![CDATA[One or more child tests had errors]]></message>
+    </failure>
+    <test-suite type="Assembly" id="1625" name="UniNet.Tests.EditMode.dll" fullname="C:/Projects/DS/UniNet/Sandbox/Library/ScriptAssemblies/UniNet.Tests.EditMode.dll" runstate="Runnable" testcasecount="531" result="Failed" site="Child" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.209030" total="8" passed="0" failed="8" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="23800" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <failure>
+        <message><![CDATA[One or more child tests had errors]]></message>
+      </failure>
+      <test-suite type="TestSuite" id="1626" name="UniNet" fullname="UniNet" runstate="Runnable" testcasecount="531" result="Failed" site="Child" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.198198" total="8" passed="0" failed="8" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <failure>
+          <message><![CDATA[One or more child tests had errors]]></message>
+        </failure>
+        <test-suite type="TestSuite" id="1627" name="Tests" fullname="UniNet.Tests" runstate="Runnable" testcasecount="531" result="Failed" site="Child" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.186460" total="8" passed="0" failed="8" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <failure>
+            <message><![CDATA[One or more child tests had errors]]></message>
+          </failure>
+          <test-suite type="TestFixture" id="1448" name="ReplicationHookIsolationTests" fullname="UniNet.Tests.ReplicationHookIsolationTests" classname="UniNet.Tests.ReplicationHookIsolationTests" runstate="Runnable" testcasecount="8" result="Failed" site="Child" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.169496" total="8" passed="0" failed="8" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <failure>
+              <message><![CDATA[One or more child tests had errors]]></message>
+            </failure>
+            <test-case id="1457" name="그리드_갱신의_스폰훅_예외는_해당_객체만_격리하고_틱을_중단시키지_않는다" fullname="UniNet.Tests.ReplicationHookIsolationTests.그리드_갱신의_스폰훅_예외는_해당_객체만_격리하고_틱을_중단시키지_않는다" methodname="그리드_갱신의_스폰훅_예외는_해당_객체만_격리하고_틱을_중단시키지_않는다" classname="UniNet.Tests.ReplicationHookIsolationTests" runstate="Runnable" seed="1790880606" result="Failed" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.115079" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <failure>
+                <message><![CDATA[  그리드 갱신의 스폰 훅 예외도 복제 틱을 중단시키지 않는다
+  Expected: No Exception to be thrown
+  But was:  <System.InvalidOperationException: PERF-013 probe fault (user SpawnTransform hook)
+  at UniNet.Tests.HookThing.Tick (UniNet.Tests.HookKind hook) [0x0002c] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:203 
+  at UniNet.Tests.HookThing.GetSpawnTransform (System.Single& px, System.Single& py, System.Single& pz, System.Single& qx, System.Single& qy, System.Single& qz, System.Single& qw) [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:216 
+  at UniNet.Core.Hosting.NetworkServer.RefreshGrid (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Collections.Generic.IReadOnlyList`1[T] connections) [0x000b8] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Visibility.cs:74 
+  at UniNet.Core.Hosting.NetworkServer.TickReplicationCore (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x00061] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:78 
+  at UniNet.Core.Hosting.NetworkServer.TickReplication (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x0001a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:55 
+  at UniNet.Tests.ReplicationHookIsolationTests+<>c__DisplayClass9_0.<그리드_갱신의_스폰훅_예외는_해당_객체만_격리하고_틱을_중단시키지_않는다>b__0 () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:149 
+  at NUnit.Framework.Constraints.ThrowsConstraint+VoidInvocationDescriptor.Invoke () [0x00000] in <f577cd9686154d6ab10efd7e65e64366>:0 
+  at NUnit.Framework.Constraints.ThrowsConstraint+ExceptionInterceptor.Intercept (System.Object invocation) [0x00041] in <f577cd9686154d6ab10efd7e65e64366>:0 >
+]]></message>
+                <stack-trace><![CDATA[at UniNet.Tests.ReplicationHookIsolationTests.그리드_갱신의_스폰훅_예외는_해당_객체만_격리하고_틱을_중단시키지_않는다 () [0x00060] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:149
+]]></stack-trace>
+              </failure>
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1455" name="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다" fullname="UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다" classname="UniNet.Tests.ReplicationHookIsolationTests" runstate="Runnable" testcasecount="6" result="Failed" site="Child" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.019077" total="6" passed="0" failed="6" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <failure>
+                <message><![CDATA[One or more child tests had errors]]></message>
+              </failure>
+              <test-case id="1449" name="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다(UpdateFrequencyHz)" fullname="UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다(UpdateFrequencyHz)" methodname="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다" classname="UniNet.Tests.ReplicationHookIsolationTests" runstate="Runnable" seed="1299274027" result="Failed" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.004287" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+                <failure>
+                  <message><![CDATA[  UpdateFrequencyHz: 사용자 훅 예외는 복제 틱을 중단시키지 않는다
+  Expected: No Exception to be thrown
+  But was:  <System.InvalidOperationException: PERF-013 probe fault (user UpdateFrequencyHz hook)
+  at UniNet.Tests.HookThing.Tick (UniNet.Tests.HookKind hook) [0x0002c] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:203 
+  at UniNet.Tests.HookThing.get_NetworkUpdateFrequencyHz () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:207 
+  at UniNet.Core.Hosting.NetworkServer.TryReadPolicy (System.UInt64 netId, System.Byte subId, System.Object instance, System.Boolean deliveryPass, UniNet.Core.Hosting.NetworkServer+ReplicationPolicyView& view) [0x0007c] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:783 
+  at UniNet.Core.Hosting.NetworkServer.TickReplicationCore (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x000c1] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:113 
+  at UniNet.Core.Hosting.NetworkServer.TickReplication (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x0001a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:55 
+  at UniNet.Tests.ReplicationHookIsolationTests+<>c__DisplayClass7_0.<사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다>b__0 () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:87 
+  at NUnit.Framework.Constraints.ThrowsConstraint+VoidInvocationDescriptor.Invoke () [0x00000] in <f577cd9686154d6ab10efd7e65e64366>:0 
+  at NUnit.Framework.Constraints.ThrowsConstraint+ExceptionInterceptor.Intercept (System.Object invocation) [0x00041] in <f577cd9686154d6ab10efd7e65e64366>:0 >
+]]></message>
+                  <stack-trace><![CDATA[at UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다 (UniNet.Tests.HookKind hook) [0x0007a] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:87
+]]></stack-trace>
+                </failure>
+              </test-case>
+              <test-case id="1450" name="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다(Delivery)" fullname="UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다(Delivery)" methodname="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다" classname="UniNet.Tests.ReplicationHookIsolationTests" runstate="Runnable" seed="594781527" result="Failed" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.001202" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+                <failure>
+                  <message><![CDATA[  Delivery: 사용자 훅 예외는 복제 틱을 중단시키지 않는다
+  Expected: No Exception to be thrown
+  But was:  <System.InvalidOperationException: PERF-013 probe fault (user Delivery hook)
+  at UniNet.Tests.HookThing.Tick (UniNet.Tests.HookKind hook) [0x0002c] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:203 
+  at UniNet.Tests.HookThing.get_NetworkReplicationDelivery () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:208 
+  at UniNet.Core.Hosting.NetworkServer.TryReadPolicy (System.UInt64 netId, System.Byte subId, System.Object instance, System.Boolean deliveryPass, UniNet.Core.Hosting.NetworkServer+ReplicationPolicyView& view) [0x0007c] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:783 
+  at UniNet.Core.Hosting.NetworkServer.TickReplicationCore (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x000c1] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:113 
+  at UniNet.Core.Hosting.NetworkServer.TickReplication (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x0001a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:55 
+  at UniNet.Tests.ReplicationHookIsolationTests+<>c__DisplayClass7_0.<사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다>b__0 () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:87 
+  at NUnit.Framework.Constraints.ThrowsConstraint+VoidInvocationDescriptor.Invoke () [0x00000] in <f577cd9686154d6ab10efd7e65e64366>:0 
+  at NUnit.Framework.Constraints.ThrowsConstraint+ExceptionInterceptor.Intercept (System.Object invocation) [0x00041] in <f577cd9686154d6ab10efd7e65e64366>:0 >
+]]></message>
+                  <stack-trace><![CDATA[at UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다 (UniNet.Tests.HookKind hook) [0x0007a] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:87
+]]></stack-trace>
+                </failure>
+              </test-case>
+              <test-case id="1451" name="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다(Priority)" fullname="UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다(Priority)" methodname="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다" classname="UniNet.Tests.ReplicationHookIsolationTests" runstate="Runnable" seed="1679080739" result="Failed" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.001049" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+                <failure>
+                  <message><![CDATA[  Priority: 사용자 훅 예외는 복제 틱을 중단시키지 않는다
+  Expected: No Exception to be thrown
+  But was:  <System.InvalidOperationException: PERF-013 probe fault (user Priority hook)
+  at UniNet.Tests.HookThing.Tick (UniNet.Tests.HookKind hook) [0x0002c] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:203 
+  at UniNet.Tests.HookThing.get_NetworkPriority () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:206 
+  at UniNet.Core.Hosting.NetworkServer.TryReadPolicy (System.UInt64 netId, System.Byte subId, System.Object instance, System.Boolean deliveryPass, UniNet.Core.Hosting.NetworkServer+ReplicationPolicyView& view) [0x0007c] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:783 
+  at UniNet.Core.Hosting.NetworkServer.TickReplicationCore (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x000c1] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:113 
+  at UniNet.Core.Hosting.NetworkServer.TickReplication (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x0001a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:55 
+  at UniNet.Tests.ReplicationHookIsolationTests+<>c__DisplayClass7_0.<사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다>b__0 () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:87 
+  at NUnit.Framework.Constraints.ThrowsConstraint+VoidInvocationDescriptor.Invoke () [0x00000] in <f577cd9686154d6ab10efd7e65e64366>:0 
+  at NUnit.Framework.Constraints.ThrowsConstraint+ExceptionInterceptor.Intercept (System.Object invocation) [0x00041] in <f577cd9686154d6ab10efd7e65e64366>:0 >
+]]></message>
+                  <stack-trace><![CDATA[at UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다 (UniNet.Tests.HookKind hook) [0x0007a] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:87
+]]></stack-trace>
+                </failure>
+              </test-case>
+              <test-case id="1452" name="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다(Relevant)" fullname="UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다(Relevant)" methodname="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다" classname="UniNet.Tests.ReplicationHookIsolationTests" runstate="Runnable" seed="1064543164" result="Failed" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.002017" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+                <failure>
+                  <message><![CDATA[  Relevant: 사용자 훅 예외는 복제 틱을 중단시키지 않는다
+  Expected: No Exception to be thrown
+  But was:  <System.InvalidOperationException: PERF-013 probe fault (user Relevant hook)
+  at UniNet.Tests.HookThing.Tick (UniNet.Tests.HookKind hook) [0x0002c] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:203 
+  at UniNet.Tests.HookThing.IsNetworkRelevant (System.Int64 viewerConnId) [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:211 
+  at UniNet.Core.Hosting.NetworkServer.IsRelevant (UniNet.Core.Hosting.NetworkServer+ServerObjectEntry entry, UniNet.Core.Hosting.NetworkServer+ServerConnection conn, System.UInt64 netId, UniNet.Core.Hosting.NetworkServer+SpawnPose& pose, UniNet.Core.Hosting.NetworkServer+VisibilityLink& link) [0x00011] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Visibility.cs:138 
+  at UniNet.Core.Hosting.NetworkServer.UpdateVisibility (System.UInt64 netId, UniNet.Core.Hosting.NetworkServer+ServerObjectEntry entry, System.Collections.Generic.IReadOnlyList`1[T] conns, System.UInt64& lowMask) [0x000c5] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Visibility.cs:190 
+  at UniNet.Core.Hosting.NetworkServer.TickReplicationCore (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x000bc] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:97 
+  at UniNet.Core.Hosting.NetworkServer.TickReplication (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x0001a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:55 
+  at UniNet.Tests.ReplicationHookIsolationTests+<>c__DisplayClass7_0.<사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다>b__0 () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:87 
+  at NUnit.Framework.Constraints.ThrowsConstraint+VoidInvocationDescriptor.Invoke () [0x00000] in <f577cd9686154d6ab10efd7e65e64366>:0 
+  at NUnit.Framework.Constraints.ThrowsConstraint+ExceptionInterceptor.Intercept (System.Object invocation) [0x00041] in <f577cd9686154d6ab10efd7e65e64366>:0 >
+]]></message>
+                  <stack-trace><![CDATA[at UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다 (UniNet.Tests.HookKind hook) [0x0007a] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:87
+]]></stack-trace>
+                </failure>
+              </test-case>
+              <test-case id="1453" name="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다(Dormant)" fullname="UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다(Dormant)" methodname="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다" classname="UniNet.Tests.ReplicationHookIsolationTests" runstate="Runnable" seed="997310048" result="Failed" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.000947" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+                <failure>
+                  <message><![CDATA[  Dormant: 사용자 훅 예외는 복제 틱을 중단시키지 않는다
+  Expected: No Exception to be thrown
+  But was:  <System.InvalidOperationException: PERF-013 probe fault (user Dormant hook)
+  at UniNet.Tests.HookThing.Tick (UniNet.Tests.HookKind hook) [0x0002c] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:203 
+  at UniNet.Tests.HookThing.get_IsNetworkDormant () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:210 
+  at UniNet.Core.Hosting.NetworkServer.TryReadPolicy (System.UInt64 netId, System.Byte subId, System.Object instance, System.Boolean deliveryPass, UniNet.Core.Hosting.NetworkServer+ReplicationPolicyView& view) [0x0007c] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:783 
+  at UniNet.Core.Hosting.NetworkServer.TickReplicationCore (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x000c1] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:113 
+  at UniNet.Core.Hosting.NetworkServer.TickReplication (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x0001a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:55 
+  at UniNet.Tests.ReplicationHookIsolationTests+<>c__DisplayClass7_0.<사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다>b__0 () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:87 
+  at NUnit.Framework.Constraints.ThrowsConstraint+VoidInvocationDescriptor.Invoke () [0x00000] in <f577cd9686154d6ab10efd7e65e64366>:0 
+  at NUnit.Framework.Constraints.ThrowsConstraint+ExceptionInterceptor.Intercept (System.Object invocation) [0x00041] in <f577cd9686154d6ab10efd7e65e64366>:0 >
+]]></message>
+                  <stack-trace><![CDATA[at UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다 (UniNet.Tests.HookKind hook) [0x0007a] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:87
+]]></stack-trace>
+                </failure>
+              </test-case>
+              <test-case id="1454" name="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다(SpawnTransform)" fullname="UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다(SpawnTransform)" methodname="사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다" classname="UniNet.Tests.ReplicationHookIsolationTests" runstate="Runnable" seed="939457187" result="Failed" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.004349" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+                <failure>
+                  <message><![CDATA[  SpawnTransform: 사용자 훅 예외는 복제 틱을 중단시키지 않는다
+  Expected: No Exception to be thrown
+  But was:  <System.InvalidOperationException: PERF-013 probe fault (user SpawnTransform hook)
+  at UniNet.Tests.HookThing.Tick (UniNet.Tests.HookKind hook) [0x0002c] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:203 
+  at UniNet.Tests.HookThing.GetSpawnTransform (System.Single& px, System.Single& py, System.Single& pz, System.Single& qx, System.Single& qy, System.Single& qz, System.Single& qw) [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:216 
+  at UniNet.Core.Hosting.NetworkServer+SpawnPose.Capture (UniNet.Core.Hosting.NetworkServer+ServerObjectEntry entry, UniNet.Core.Hosting.NetworkServer+SpawnPose& pose) [0x0003a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Types.cs:325 
+  at UniNet.Core.Hosting.NetworkServer.IsRelevant (UniNet.Core.Hosting.NetworkServer+ServerObjectEntry entry, UniNet.Core.Hosting.NetworkServer+ServerConnection conn, System.UInt64 netId, UniNet.Core.Hosting.NetworkServer+SpawnPose& pose, UniNet.Core.Hosting.NetworkServer+VisibilityLink& link) [0x0008a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Visibility.cs:149 
+  at UniNet.Core.Hosting.NetworkServer.UpdateVisibility (System.UInt64 netId, UniNet.Core.Hosting.NetworkServer+ServerObjectEntry entry, System.Collections.Generic.IReadOnlyList`1[T] conns, System.UInt64& lowMask) [0x000c5] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Visibility.cs:190 
+  at UniNet.Core.Hosting.NetworkServer.TickReplicationCore (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x000bc] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:97 
+  at UniNet.Core.Hosting.NetworkServer.TickReplication (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x0001a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:55 
+  at UniNet.Tests.ReplicationHookIsolationTests+<>c__DisplayClass7_0.<사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다>b__0 () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:87 
+  at NUnit.Framework.Constraints.ThrowsConstraint+VoidInvocationDescriptor.Invoke () [0x00000] in <f577cd9686154d6ab10efd7e65e64366>:0 
+  at NUnit.Framework.Constraints.ThrowsConstraint+ExceptionInterceptor.Intercept (System.Object invocation) [0x00041] in <f577cd9686154d6ab10efd7e65e64366>:0 >
+]]></message>
+                  <stack-trace><![CDATA[at UniNet.Tests.ReplicationHookIsolationTests.사용자_훅_6종이_각각_던져도_틱은_완주하고_스킵된_델타는_다음_틱에_재시도된다 (UniNet.Tests.HookKind hook) [0x0007a] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:87
+]]></stack-trace>
+                </failure>
+              </test-case>
+            </test-suite>
+            <test-case id="1456" name="전달_패스에서_건너뛴_후보는_스냅샷이_되돌아가_다음_틱에_같은_델타를_다시_만든다" fullname="UniNet.Tests.ReplicationHookIsolationTests.전달_패스에서_건너뛴_후보는_스냅샷이_되돌아가_다음_틱에_같은_델타를_다시_만든다" methodname="전달_패스에서_건너뛴_후보는_스냅샷이_되돌아가_다음_틱에_같은_델타를_다시_만든다" classname="UniNet.Tests.ReplicationHookIsolationTests" runstate="Runnable" seed="462266764" result="Failed" start-time="2026-12-01 02:11:17Z" end-time="2026-12-01 02:11:17Z" duration="0.010377" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <failure>
+                <message><![CDATA[  전달 패스의 훅 예외도 틱을 중단시키지 않는다
+  Expected: No Exception to be thrown
+  But was:  <System.InvalidOperationException: PERF-013 probe fault (user Dormant hook)
+  at UniNet.Tests.HookThing.Tick (UniNet.Tests.HookKind hook) [0x0002c] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:203 
+  at UniNet.Tests.HookThing.get_IsNetworkDormant () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:210 
+  at UniNet.Core.Hosting.NetworkServer.TryReadPolicy (System.UInt64 netId, System.Byte subId, System.Object instance, System.Boolean deliveryPass, UniNet.Core.Hosting.NetworkServer+ReplicationPolicyView& view) [0x0007c] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:783 
+  at UniNet.Core.Hosting.NetworkServer.TickReplicationCore (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x000c1] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:113 
+  at UniNet.Core.Hosting.NetworkServer.TickReplication (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x0001a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:55 
+  at UniNet.Tests.ReplicationHookIsolationTests+<>c__DisplayClass8_0.<전달_패스에서_건너뛴_후보는_스냅샷이_되돌아가_다음_틱에_같은_델타를_다시_만든다>b__0 () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:122 
+  at NUnit.Framework.Constraints.ThrowsConstraint+VoidInvocationDescriptor.Invoke () [0x00000] in <f577cd9686154d6ab10efd7e65e64366>:0 
+  at NUnit.Framework.Constraints.ThrowsConstraint+ExceptionInterceptor.Intercept (System.Object invocation) [0x00041] in <f577cd9686154d6ab10efd7e65e64366>:0 >
+]]></message>
+                <stack-trace><![CDATA[at UniNet.Tests.ReplicationHookIsolationTests.전달_패스에서_건너뛴_후보는_스냅샷이_되돌아가_다음_틱에_같은_델타를_다시_만든다 () [0x000cf] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationHookIsolationTests.cs:122
+]]></stack-trace>
+              </failure>
+              <output><![CDATA[Saving results to: C:\Projects\DS\UniNet\Builds\perf13-revert.xml
+]]></output>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>
