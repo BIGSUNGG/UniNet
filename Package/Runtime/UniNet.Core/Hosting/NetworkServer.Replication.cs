@@ -121,6 +121,7 @@ namespace UniNet.Core.Hosting
                         if (timed && hz > 0f && time < sub.NextReplicateTime) continue;   // rate not due yet — snapshot kept, changes go on the due tick
 
                         bool unreliableSub = view.Delivery == Delivery.Unreliable;
+                        DeferredDelta baselineCandidate = null;   // UNI-PERF-014 — set only when this tick produced the periodic full-state baseline
 
                         // FR-02 — periodic in-motion baseline. The snapshot advances the moment a delta is produced, so a
                         // LOST delta's bits never reappear while OTHER fields keep changing (the quiescence resend below only
@@ -135,12 +136,21 @@ namespace UniNet.Core.Hosting
                             else if (time - sub.LastBaselineTime >= UnreliableBaselineIntervalSeconds
                                      && sub.LastChangeTime >= 0 && time - sub.LastChangeTime < UnreliableBaselineIntervalSeconds)   // IN-MOTION only — a quiet sub is healed once by the quiescence resend below; without this gate every idle-but-visible unreliable sub would re-send full state forever
                             {
-                                sub.LastBaselineTime = time;
-                                sub.QuiescenceResent = true;   // this full baseline already heals a lost final delta — no extra quiescence resend for the current quiet stretch
-                                if (!captured) { CaptureObjectOverflow(connections.Count); captured = true; }   // R5 — first candidate of this object owns the capture
-                                AddPendingCandidate(netId, subId, handler.MethodId,
-                                    TryWriteFull(handler, sub.Instance, true), TryWriteFull(handler, sub.Instance, false),
-                                    sub.Instance.GetType(), view.Priority, time, relevantMask, forceReliable: true);
+                                sub.LastBaselineTime = time;   // the interval restarts from this tick whether or not the write below succeeds
+                                // UNI-PERF-014 — serialize BEFORE committing the send. One candidate carries both receive groups, so a
+                                // full that faulted for EITHER group is not a complete replacement for that group's recipients (its
+                                // payload is null and the delivery pass drops it for them), while the compare's delta below is the
+                                // tick's only remaining representation of the change. A faulted write therefore schedules NO baseline —
+                                // the delta goes out alone, exactly as before this fix, and the next interval retries the heal.
+                                byte[] fullOwner = TryWriteFull(handler, sub.Instance, true, out bool ownerFullFaulted);
+                                byte[] fullOthers = TryWriteFull(handler, sub.Instance, false, out bool othersFullFaulted);
+                                if (!ownerFullFaulted && !othersFullFaulted)
+                                {
+                                    sub.QuiescenceResent = true;   // this full baseline already heals a lost final delta — no extra quiescence resend for the current quiet stretch
+                                    if (!captured) { CaptureObjectOverflow(connections.Count); captured = true; }   // R5 — first candidate of this object owns the capture
+                                    baselineCandidate = AddPendingCandidate(netId, subId, handler.MethodId, fullOwner, fullOthers,
+                                        sub.Instance.GetType(), view.Priority, time, relevantMask, forceReliable: true);
+                                }
                             }
                         }
 
@@ -182,6 +192,21 @@ namespace UniNet.Core.Hosting
                                     TryWriteFull(handler, sub.Instance, true), TryWriteFull(handler, sub.Instance, false),
                                     sub.Instance.GetType(), view.Priority, time, relevantMask, forceReliable: true);
                             }
+                            continue;
+                        }
+                        if (baselineCandidate != null)
+                        {
+                            // UNI-PERF-014 — one representation per sub per tick. The baseline above was produced BEFORE this
+                            // compare and already carries the whole sub state (WriteFull covers every replicated field of the
+                            // sub-object, collections as a tag-1 full replacement), so sending this compare's delta too means a
+                            // FastArray op sequence (tag 0) lands on the Sequenced lane and is applied AFTER the reliable
+                            // baseline (reliable flush precedes sequenced): Insert duplicates, RemoveAt deletes the wrong
+                            // element, and the advanced snapshot leaves nothing to repair it until the next baseline. The
+                            // compare already advanced the snapshot, so the suppressed delta is not lost — the full carries the
+                            // very same state. Its (before, advanced) pair rides the baseline instead, so a baseline the
+                            // delivery pass drops (hook fault) still re-produces this delta next tick (UNI-PERF-013), and a
+                            // baseline whose own WriteFull faulted above never becomes a candidate at all.
+                            baselineCandidate.SnapshotRollback = (before, sub.Snapshot);
                             continue;
                         }
                         if (timed && hz > 0f) sub.NextReplicateTime = time + 1f / hz;
@@ -435,7 +460,7 @@ namespace UniNet.Core.Hosting
         /// UNI-PERF-007 — builds one tick candidate from the reuse pool. The payload views, group priority and this object's
         /// already-captured relevance words are exactly what the previous object initializer read; Seq is assigned here.
         /// </summary>
-        private void AddPendingCandidate(ulong netId, byte subId, int methodId, byte[] owner, byte[] others, Type senderType,
+        private DeferredDelta AddPendingCandidate(ulong netId, byte subId, int methodId, byte[] owner, byte[] others, Type senderType,
             float priority, double enqueuedAt, ulong relevantMask, bool forceReliable,
             (object[] Before, object[] Advanced)? snapshotRollback = null)
         {
@@ -459,6 +484,7 @@ namespace UniNet.Core.Hosting
             item.Seq = _seq++;
             item.ForceReliable = forceReliable;
             _pending.Add(item);
+            return item;   // UNI-PERF-014 — the caller may attach a snapshot rollback once the same tick's compare has run
         }
 
         private void DeferDelta(DeferredDelta item, ServerObjectEntry entry, IReadOnlyList<ServerConnection> connections, ref long[] recipientIds)
@@ -807,7 +833,7 @@ namespace UniNet.Core.Hosting
         {
             var rollback = item.SnapshotRollback;
             item.SnapshotRollback = null;
-            if (rollback == null) return;   // baseline / quiescence resend — no compare advanced the snapshot
+            if (rollback == null) return;   // a quiescence resend carries no rollback: no compare advanced the snapshot for it
             if (_queueByKey.TryGetValue((item.NetId, item.SubId), out var held) && held != item) return;   // superseded by a retained entry
             var entry = TryGetEntryNoLock(item.NetId);
             if (entry == null || item.SubId >= entry.Subs.Length) return;   // destroyed mid-tick

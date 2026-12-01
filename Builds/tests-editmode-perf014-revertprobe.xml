@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="11" result="Failed(Child)" total="11" passed="10" failed="1" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.1680805">
+  <test-suite type="TestSuite" id="1000" name="Sandbox" fullname="Sandbox" runstate="Runnable" testcasecount="532" result="Failed" site="Child" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.168081" total="11" passed="10" failed="1" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="EditMode" />
+    </properties>
+    <failure>
+      <message><![CDATA[One or more child tests had errors]]></message>
+    </failure>
+    <test-suite type="Assembly" id="1626" name="UniNet.Tests.EditMode.dll" fullname="C:/Projects/DS/UniNet/Sandbox/Library/ScriptAssemblies/UniNet.Tests.EditMode.dll" runstate="Runnable" testcasecount="532" result="Failed" site="Child" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.154088" total="11" passed="10" failed="1" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="29616" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <failure>
+        <message><![CDATA[One or more child tests had errors]]></message>
+      </failure>
+      <test-suite type="TestSuite" id="1627" name="UniNet" fullname="UniNet" runstate="Runnable" testcasecount="532" result="Failed" site="Child" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.148237" total="11" passed="10" failed="1" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <failure>
+          <message><![CDATA[One or more child tests had errors]]></message>
+        </failure>
+        <test-suite type="TestSuite" id="1628" name="Tests" fullname="UniNet.Tests" runstate="Runnable" testcasecount="532" result="Failed" site="Child" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.141890" total="11" passed="10" failed="1" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <failure>
+            <message><![CDATA[One or more child tests had errors]]></message>
+          </failure>
+          <test-suite type="TestFixture" id="1437" name="ReplicationDeliveryBatchTests" fullname="UniNet.Tests.ReplicationDeliveryBatchTests" classname="UniNet.Tests.ReplicationDeliveryBatchTests" runstate="Runnable" testcasecount="11" result="Failed" site="Child" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.130547" total="11" passed="10" failed="1" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <failure>
+              <message><![CDATA[One or more child tests had errors]]></message>
+            </failure>
+            <test-case id="1447" name="FastArray_오파_델타_유실은_최신_전체_치환으로_수렴한다" fullname="UniNet.Tests.ReplicationDeliveryBatchTests.FastArray_오파_델타_유실은_최신_전체_치환으로_수렴한다" methodname="FastArray_오파_델타_유실은_최신_전체_치환으로_수렴한다" classname="UniNet.Tests.ReplicationDeliveryBatchTests" runstate="Runnable" seed="239868912" result="Passed" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.083612" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1441" name="같은_틱의_여러_델타는_배치_1개로_묶인다" fullname="UniNet.Tests.ReplicationDeliveryBatchTests.같은_틱의_여러_델타는_배치_1개로_묶인다" methodname="같은_틱의_여러_델타는_배치_1개로_묶인다" classname="UniNet.Tests.ReplicationDeliveryBatchTests" runstate="Runnable" seed="293172581" result="Passed" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.004621" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1438" name="기본_정책_델타는_신뢰_배치로_전송된다" fullname="UniNet.Tests.ReplicationDeliveryBatchTests.기본_정책_델타는_신뢰_배치로_전송된다" methodname="기본_정책_델타는_신뢰_배치로_전송된다" classname="UniNet.Tests.ReplicationDeliveryBatchTests" runstate="Runnable" seed="2074066207" result="Passed" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.000850" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1448" name="기준선_틱의_컬렉션_변경은_op_델타를_함께_보내지_않는다" fullname="UniNet.Tests.ReplicationDeliveryBatchTests.기준선_틱의_컬렉션_변경은_op_델타를_함께_보내지_않는다" methodname="기준선_틱의_컬렉션_변경은_op_델타를_함께_보내지_않는다" classname="UniNet.Tests.ReplicationDeliveryBatchTests" runstate="Runnable" seed="196776942" result="Failed" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.007463" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <failure>
+                <message><![CDATA[  기준선 틱은 전체 상태 1회만 보낸다 — op 델타를 함께 보내면 신뢰 배치 뒤에 적용돼 컬렉션이 어긋난다
+  Expected: 3
+  But was:  4
+]]></message>
+                <stack-trace><![CDATA[at UniNet.Tests.ReplicationDeliveryBatchTests.기준선_틱의_컬렉션_변경은_op_델타를_함께_보내지_않는다 () [0x00131] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\ReplicationDeliveryBatchTests.cs:331
+]]></stack-trace>
+              </failure>
+            </test-case>
+            <test-case id="1440" name="배치_상한을_넘는_틱은_배치를_분할한다" fullname="UniNet.Tests.ReplicationDeliveryBatchTests.배치_상한을_넘는_틱은_배치를_분할한다" methodname="배치_상한을_넘는_틱은_배치를_분할한다" classname="UniNet.Tests.ReplicationDeliveryBatchTests" runstate="Runnable" seed="251106704" result="Passed" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.003256" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1442" name="비신뢰_오브젝트가_조용해지면_최종_상태를_신뢰로_재전송한다" fullname="UniNet.Tests.ReplicationDeliveryBatchTests.비신뢰_오브젝트가_조용해지면_최종_상태를_신뢰로_재전송한다" methodname="비신뢰_오브젝트가_조용해지면_최종_상태를_신뢰로_재전송한다" classname="UniNet.Tests.ReplicationDeliveryBatchTests" runstate="Runnable" seed="2118869009" result="Passed" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.000688" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1439" name="비신뢰_정책_오브젝트는_시퀀스_배치로_전송된다" fullname="UniNet.Tests.ReplicationDeliveryBatchTests.비신뢰_정책_오브젝트는_시퀀스_배치로_전송된다" methodname="비신뢰_정책_오브젝트는_시퀀스_배치로_전송된다" classname="UniNet.Tests.ReplicationDeliveryBatchTests" runstate="Runnable" seed="1391373412" result="Passed" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.000452" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1443" name="신뢰_오브젝트는_정지_재전송이_없다" fullname="UniNet.Tests.ReplicationDeliveryBatchTests.신뢰_오브젝트는_정지_재전송이_없다" methodname="신뢰_오브젝트는_정지_재전송이_없다" classname="UniNet.Tests.ReplicationDeliveryBatchTests" runstate="Runnable" seed="1440167887" result="Passed" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.000367" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1445" name="유실된_델타는_다른_필드가_계속_변해도_주기_기준선으로_수렴한다" fullname="UniNet.Tests.ReplicationDeliveryBatchTests.유실된_델타는_다른_필드가_계속_변해도_주기_기준선으로_수렴한다" methodname="유실된_델타는_다른_필드가_계속_변해도_주기_기준선으로_수렴한다" classname="UniNet.Tests.ReplicationDeliveryBatchTests" runstate="Runnable" seed="1266357946" result="Passed" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.006434" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1446" name="조용한_비신뢰_서브는_기준선_후_주기_재전송을_하지_않는다" fullname="UniNet.Tests.ReplicationDeliveryBatchTests.조용한_비신뢰_서브는_기준선_후_주기_재전송을_하지_않는다" methodname="조용한_비신뢰_서브는_기준선_후_주기_재전송을_하지_않는다" classname="UniNet.Tests.ReplicationDeliveryBatchTests" runstate="Runnable" seed="2064404542" result="Passed" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.000953" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1444" name="휴면_플러시_델타는_신뢰_배치로_강제된다" fullname="UniNet.Tests.ReplicationDeliveryBatchTests.휴면_플러시_델타는_신뢰_배치로_강제된다" methodname="휴면_플러시_델타는_신뢰_배치로_강제된다" classname="UniNet.Tests.ReplicationDeliveryBatchTests" runstate="Runnable" seed="1658200909" result="Passed" start-time="2026-12-01 03:56:06Z" end-time="2026-12-01 03:56:06Z" duration="0.000787" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[Saving results to: C:\Projects\DS\UniNet\Builds\tests-editmode-perf014-revertprobe.xml
+]]></output>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>
