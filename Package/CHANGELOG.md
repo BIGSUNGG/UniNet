@@ -1,3 +1,7 @@
+## 0.31.10
+
+동봉 의존성을 최신 릴리스로 승격한다 — DRPC 3.11.4, Communication 3.4.4(포화된 연결 시도 표 비용 수정 포함), MessageProtocol 3.6.5. `Package/tools/update-dlls.sh` 로 17종 DLL 과 문서 버전 표기를 동기화했고, 검증기 기준(`validate-package.sh`)의 패키지 수는 그대로다. 코드 변경 없음.
+
 ## 0.31.9
 
 **동봉 의존성 정합(DRPC 3.11.3 · Communication 3.4.3) — 코드·와이어 불변.**
