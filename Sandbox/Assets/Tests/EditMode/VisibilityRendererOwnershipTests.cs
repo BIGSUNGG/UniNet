@@ -14,6 +14,7 @@ namespace UniNet.Tests
     public sealed class VisibilityRendererOwnershipTests
     {
         private const ulong NetId = 0x5EED_0000_00F1UL;
+        private const ulong PrefabId = 0x5EED_0000_00F2UL;
 
         private readonly List<GameObject> _created = new();
         private NetworkClient _client;
@@ -64,6 +65,41 @@ namespace UniNet.Tests
             UniNetSpawn.ApplyVisibility(NetId, true);   // show
             Assert.IsTrue(visibleRenderer.enabled, "숨김 해제 — 숨김이 끈 렌더러는 되살아난다");
             Assert.IsFalse(gameDisabledRenderer.enabled, "숨김 해제 — 게임이 꺼 둔 렌더러는 켜지 않는다");
+        }
+
+        [Test]
+        public void 숨김_상태로_파괴된_인스턴스는_렌더러를_되살리고_풀로_돌아간다()
+        {
+            NetworkObjectPool.CapacityPerPrefab = 4;
+            NetworkObjectPool.Enabled = true;
+            try
+            {
+                var root = new GameObject("f8-01");
+                _created.Add(root);
+                var player = root.AddComponent<SpawnablePlayer>();
+                root.AddComponent<NetworkSpawnable>().Stamp(PrefabId);
+
+                var child = new GameObject("child");
+                child.transform.SetParent(root.transform);
+                _created.Add(child);
+                var renderer = child.AddComponent<MeshRenderer>();
+
+                _client.Register(NetId, new object[] { player });
+                UniNetSpawn.ApplyVisibility(NetId, false);   // hide
+                Assert.IsFalse(renderer.enabled);
+
+                // Destroy while hidden. A pooled instance is released INACTIVE and re-acquired as-is, so Remove must
+                // restore the renderers before dropping the record — otherwise the next acquisition of this instance
+                // resurrects an invisible object. (Without a pool the object is destroyed outright and this cannot bite.)
+                UniNetSpawn.Remove(NetId);
+                Assert.IsTrue(renderer.enabled, "숨김 상태 파괴 — 렌더러를 되살린 뒤 기록을 버린다");
+                Assert.AreEqual(1, NetworkObjectPool.Count(PrefabId), "인스턴스는 풀에 보관된다");
+            }
+            finally
+            {
+                NetworkObjectPool.Enabled = false;
+                NetworkObjectPool.Clear();
+            }
         }
     }
 }

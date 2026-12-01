@@ -188,7 +188,16 @@ namespace UniNet.Unity
 
             var comps = client.Get(netId);
             if (comps != null && comps.Length > 0 && comps[0] is NetworkBehaviour hiddenPrimary)
-                HiddenRenderers.Remove(hiddenPrimary);   // F02b — no stale renderer list across a pooled reuse
+            {
+                // UNI-F8-01 — restore before dropping the record: a pooled instance is released inactive and re-acquired
+                // as-is, so discarding the list would resurrect it with the hide's disabled renderers still switched off.
+                if (HiddenRenderers.TryGetValue(hiddenPrimary, out var hiddenRenderers))
+                {
+                    HiddenRenderers.Remove(hiddenPrimary);
+                    for (int i = 0; i < hiddenRenderers.Length; i++)
+                        if (hiddenRenderers[i] != null) hiddenRenderers[i].enabled = true;
+                }
+            }
             if (comps != null && comps.Length > 0 && comps[0] is NetworkBehaviour primary && primary != null)
             {
                 // F07 — despawn callback while the registration is still intact (NetId/ownership valid), then teardown.
