@@ -377,8 +377,18 @@ namespace UniNet.Core.Hosting
         /// skips that sub-object's state instead of aborting the spawn/catch-up/visibility pass. Returns null on fault
         /// (the wire treats it as a zero-length state).
         /// </summary>
+        /// <summary>
+        /// Delivery-pass tolerance for a user serializer: a throwing <see cref="UniNetReplicationHandler.WriteFull"/> must not abort the
+        /// tick, so the fault is logged and the payload becomes null. Null is also what a legitimately empty receive group yields
+        /// (a type whose fields are all OwnerOnly writes no Others payload), so a caller that must tell the two apart uses the
+        /// overload below.
+        /// </summary>
         private static byte[] TryWriteFull(UniNetReplicationHandler handler, object instance, bool isOwner)
+            => TryWriteFull(handler, instance, isOwner, out _);
+
+        private static byte[] TryWriteFull(UniNetReplicationHandler handler, object instance, bool isOwner, out bool faulted)
         {
+            faulted = false;
             long started = NetworkProfiling.BeginSerialization();
             try
             {
@@ -386,6 +396,7 @@ namespace UniNet.Core.Hosting
             }
             catch (Exception ex)
             {
+                faulted = true;
                 UniNetEnvironment.LogFault(ex);
                 return null;
             }

@@ -295,5 +295,55 @@ namespace UniNet.Tests
                 UnityEngine.Object.DestroyImmediate(tank.gameObject);
             }
         }
+
+        // ── UNI-PERF-014 — 한 서브는 한 틱에 한 표현만 ──
+        // The reliable batch is flushed BEFORE the sequenced one, so when the periodic full-state baseline and the same
+        // tick's op delta are both produced the client applies the tag-1 replacement first and then replays the tag-0 op
+        // sequence on top of it: Insert duplicates an element, RemoveAt deletes another one. The compare already advanced
+        // the snapshot, so nothing heals it until the next baseline — the sub must send ONE representation per tick.
+
+        [Test]
+        public void 기준선_틱의_컬렉션_변경은_op_델타를_함께_보내지_않는다()
+        {
+            var (server, ch, tank) = SetupUnreliable<FastArrayTank>("perf014");
+            var clientGo = new GameObject("perf014-remote");
+            var remote = clientGo.AddComponent<FastArrayTank>();
+            var handler = UniNetTypeRegistry.Find(typeof(FastArrayTank));
+            handler.InitClientSnapshot(remote);
+            try
+            {
+                int consumed = 0;
+                tank.Scores.AddRange(new[] { 1, 2, 3 });
+                server.TickReplication(server.SnapshotObjects(), 0.0);   // arms the baseline clock; the op delta reaches the client
+                Drain(ch, handler, remote, ref consumed, dropSequenced: false);
+                CollectionAssert.AreEqual(new[] { 1, 2, 3 }, remote.Scores, "사전 조건 — 첫 델타로 클라이언트 기준 상태 구성");
+
+                tank.Names = new[] { "x" };
+                server.TickReplication(server.SnapshotObjects(), 0.5);   // in-motion — LastChangeTime stamps this tick
+                Drain(ch, handler, remote, ref consumed, dropSequenced: false);
+
+                int batchesBeforeBaseline = ch.Batches.Count;
+                tank.Scores.RemoveAt(1);   // [1,3]
+                tank.Scores.Insert(1, 7);  // [1,7,3]
+                tank.Scores.Insert(2, 8);  // [1,7,8,3] — RemoveAt 1 + Insert 2 (tag-0)
+                server.TickReplication(server.SnapshotObjects(), 1.0);   // 1.0s interval since arming → periodic full baseline
+
+                Assert.AreEqual(batchesBeforeBaseline + 1, ch.Batches.Count,
+                    "기준선 틱은 전체 상태 1회만 보낸다 — op 델타를 함께 보내면 신뢰 배치 뒤에 적용돼 컬렉션이 어긋난다");
+                Assert.AreEqual(RpcDeliveryMode.ReliableOrdered, ch.Batches[batchesBeforeBaseline].mode, "기준선은 신뢰 배치");
+
+                Drain(ch, handler, remote, ref consumed, dropSequenced: false);   // flush 순서(신뢰 → 시퀀스드) 그대로 재생
+                CollectionAssert.AreEqual(new[] { 1, 7, 8, 3 }, remote.Scores, "전체 치환만 적용 — op 델타 중복 적용 없음");
+
+                server.TickReplication(server.SnapshotObjects(), 1.1);   // 조용해진 다음 틱
+                Assert.AreEqual(batchesBeforeBaseline + 1, ch.Batches.Count, "기준선이 최신 상태를 담았으므로 유실 없음 — 추가 전송 없음");
+                CollectionAssert.AreEqual(new[] { 1, 7, 8, 3 }, remote.Scores, "서브가 조용해도 클라이언트 상태는 정확하다");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(clientGo);
+                UnityEngine.Object.DestroyImmediate(tank.gameObject);
+            }
+        }
     }
 }
