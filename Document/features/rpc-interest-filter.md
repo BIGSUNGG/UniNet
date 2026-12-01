@@ -53,6 +53,7 @@ Debug.Log($"RPC 브로드캐스트 건너뜀 {UniNetEnvironment.Server.Broadcast
 - **필터 예외**: 그 브로드캐스트는 **그 연결로 전송하지 않고** `BroadcastSkippedCount` 를 증가시키고 `(연결,오브젝트)` 최초 1회 + 전역 5초 1회로 스로틀 로그를 남긴다. 예외가 프레임을 중단시키지 않는다(다음 연결·다음 브로드캐스트는 계속 진행).
 - **가시성·휴면 훅 예외는 객체 단위로 격리된다(UNI-PERF-011, 0.31.2)**: 복제 틱이 `UpdateVisibility`(그 안의 `IUniNetReplicationPolicy.IsNetworkRelevant`)·`IsNetworkDormant` 를 객체별 try/catch 로 호출한다. 예외 객체는 그 틱만 건너뛰고(`VisibilitySkippedCount` + 객체당 5초 스로틀 `LogFault` 1건) 나머지 객체의 델타·배치는 계속 전송된다. 이전에는 훅 하나의 예외가 `TickReplication` 전체를 중단시켰다.
 - **전달 패스의 같은 훅도 후보 단위로 격리된다(UNI-PERF-012, 0.31.4)**: 복제 틱 2차(전달) 패스도 후보마다 `IsNetworkDormant`·`NetworkReplicationDelivery`·`IsRelevant`(`IsNetworkRelevant`·`NetworkCullDistance`·스폰 transform)를 호출하므로 같은 규약을 적용한다. 예외 후보만 그 틱을 건너뛰고(`DeliverySkippedCount` + sub 당 5초 스로틀 `LogFault` 1건) 나머지 후보·틱 꼬리 flush 는 계속된다. 채널 송신 예외는 계속 틱을 중단한다.
+- **훅 격리는 부류 전체로 닫힌다(UNI-PERF-013, 0.31.5)**: 정책 접근을 `TryReadPolicy` 단일 경로로 모으고 `ForceSendHeld` 의 `IsRelevant` 와 틱 `try` 밖의 `RefreshGrid`(`GetSpawnTransform`)까지 격리해, `IsNetworkRelevant`·`IsNetworkDormant`·`NetworkReplicationDelivery`·`NetworkPriority`·`NetworkUpdateFrequencyHz`·`GetSpawnTransform` 6종이 어느 경로에서 던져도 복제 틱이 완주한다. 스킵은 `VisibilitySkippedCount`(1차·그리드 갱신)/`DeliverySkippedCount`(전달)로 관측되고, 스킵된 후보는 스냅샷 되돌림으로 다음 틱에 재시도된다(아래 재시도 계약 — `replication-batching-delivery.md`).
 - **비용**: 켜져 있을 때 연결·오브젝트당 프레임 1회 `transform.position` 읽기 + 셀 정수 변환. 꺼져 있으면 `ServerConnection.Channel` 이 옵션 두 개(`ReceiverFilter` null-coalescing 검사, `NetworkProfiling.Enabled`)를 읽고 마스크를 비교한 뒤 `RawChannel` 을 그대로 돌려준다 — 데코레이터 생성·판정 캐시 할당 0.
 - **옵션 변경 시점**: 옵션은 **매 송신 시** 읽는다(채널 getter 가 마스크 변화를 보고 데코레이터 체인을 재구성). 세션 도중 `Enabled` 를 바꿔도 다음 송신부터 적용되며, 이전에 연결된 커넥션이 옛 체인에 묶이지 않는다.
 - **DRPC 위임 지점**: 판정 인터페이스는 `IReceiverFilterAdapter` 하나이고, DRPC 가 RPC-F11(수신자 필터) API 를 동봉하면 `NetworkServer` 내부 판정 대신 그 API 로 위임하는 어댑터 1개를 끼우면 된다(브로드캐스트 경로의 나머지는 불변).
@@ -101,6 +102,7 @@ UniNetManager.InterestFilter.ExitPolicy = InterestExitPolicy.Hide;   // 기본 K
 ## 변경 이력
 
 - 2026-12-01 — UNI-PERF-012: 전달(2차) 패스의 사용자 훅 예외도 후보 단위로 격리해 `DeliverySkippedCount` 로 관측한다. 0.31.4
+- 2026-12-01 — UNI-PERF-013: 훅 접근을 `TryReadPolicy` 단일 경로로 통일하고 `ForceSendHeld`·`RefreshGrid` 까지 격리해 훅 6종 예외가 복제 틱을 중단시키지 않는다. 스킵된 후보는 스냅샷 되돌림으로 다음 틱에 재시도된다. 0.31.5
 - 2026-12-01 — UNI-PERF-011: 가시성·휴면 훅 예외를 객체 단위로 격리해 복제 틱 전체 중단을 막고 `VisibilitySkippedCount` 로 관측한다. 0.31.2
 - 2026-11-29 — 최초 구현 (F01, 기본 OFF, 와이어·생성 코드 불변)
 - 2026-11-29 — 라운드 2 리뷰 반영: 옵션 주석·문서 비용 문구를 실제(매 송신 옵션 재읽기)에 맞추고, 반경 유도 문구를 코드(floor·짝수 1 감소·상한 33)로 정정, 자기 오브젝트 특례 분기 제거(동작 불변 — 반경 0 테스트가 고정), 판정 캐시 지연 할당(OFF 할당 0), 테스트 3종 추가(시스템 와이어 통과·반경 표·off 채널 `ReferenceEquals`)

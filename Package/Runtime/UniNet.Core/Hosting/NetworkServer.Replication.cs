@@ -100,23 +100,19 @@ namespace UniNet.Core.Hosting
                     // candidate; every sub candidate of the object shares the same slice, so one lazy capture covers them all.
                     bool captured = false;
 
-                    // Fresh candidates reuse this tick's visibility bits; deferred candidates also check current relevancy.
-                    // Higher indexes read the object pass's shared words (no per-candidate rent/copy/return).
-                    var policy = entry.Instance as IUniNetReplicationPolicy;
-                    if (policy != null)
-                    {
-                        try
-                        {
-                            if (policy.IsNetworkDormant) continue;   // dormant — skip delta compare (flushing dormancy sends the accumulated changes)
-                        }
-                        catch (Exception fault)
-                        {
-                            ReportVisibilitySkip(netId, fault);
-                            continue;
-                        }
-                    }
+                    // UNI-PERF-013 — the class-wide isolation rule. EVERY user policy read for this object is done once, here,
+                    // through the single guarded access path (TryReadPolicy) and BEFORE anything produces a delta. A hook that
+                    // throws therefore costs this object and nothing else (counted + throttled), and because no snapshot has
+                    // advanced yet the next tick reproduces the identical delta — no delta is lost, and no field diverges from a
+                    // snapshot that moved for a payload the hook then killed.
+                    //
+                    // Everything below is user code that is already isolated per call (CompareAndWriteDelta, TryWriteFull) plus
+                    // pool bookkeeping — no channel call — so the transport-fault abort contract stays exactly as it was, and a
+                    // hook read added to this body later still has one place to go through.
+                    if (!TryReadPolicy(netId, 0, entry.Instance, deliveryPass: false, out var view)) continue;
+                    if (view.Dormant) continue;   // dormant — skip delta compare (flushing dormancy sends the accumulated changes)
 
-                    float hz = policy?.NetworkUpdateFrequencyHz ?? 0f;
+                    float hz = view.UpdateFrequencyHz;
                     for (byte subId = 0; subId < entry.Subs.Length; subId++)
                     {
                         var sub = entry.Subs[subId];
@@ -124,7 +120,7 @@ namespace UniNet.Core.Hosting
                         if (handler == null || !handler.HasFields) continue;
                         if (timed && hz > 0f && time < sub.NextReplicateTime) continue;   // rate not due yet — snapshot kept, changes go on the due tick
 
-                        bool unreliableSub = (policy?.NetworkReplicationDelivery ?? Delivery.ReliableOrdered) == Delivery.Unreliable;
+                        bool unreliableSub = view.Delivery == Delivery.Unreliable;
 
                         // FR-02 — periodic in-motion baseline. The snapshot advances the moment a delta is produced, so a
                         // LOST delta's bits never reappear while OTHER fields keep changing (the quiescence resend below only
@@ -144,11 +140,12 @@ namespace UniNet.Core.Hosting
                                 if (!captured) { CaptureObjectOverflow(connections.Count); captured = true; }   // R5 — first candidate of this object owns the capture
                                 AddPendingCandidate(netId, subId, handler.MethodId,
                                     TryWriteFull(handler, sub.Instance, true), TryWriteFull(handler, sub.Instance, false),
-                                    sub.Instance.GetType(), policy?.NetworkPriority ?? 1f, time, relevantMask, forceReliable: true);
+                                    sub.Instance.GetType(), view.Priority, time, relevantMask, forceReliable: true);
                             }
                         }
 
                         byte[] toOwner, toOthers;
+                        object[] before = sub.Snapshot;   // UNI-PERF-013 — pre-compare baseline, handed to the candidate below
                         long serializeStarted = NetworkProfiling.BeginSerialization();
                         try
                         {
@@ -183,7 +180,7 @@ namespace UniNet.Core.Hosting
                                 if (!captured) { CaptureObjectOverflow(connections.Count); captured = true; }
                                 AddPendingCandidate(netId, subId, handler.MethodId,
                                     TryWriteFull(handler, sub.Instance, true), TryWriteFull(handler, sub.Instance, false),
-                                    sub.Instance.GetType(), policy?.NetworkPriority ?? 1f, time, relevantMask, forceReliable: true);
+                                    sub.Instance.GetType(), view.Priority, time, relevantMask, forceReliable: true);
                             }
                             continue;
                         }
@@ -195,8 +192,11 @@ namespace UniNet.Core.Hosting
                         sub.NextSendReliable = false;
 
                         if (!captured) { CaptureObjectOverflow(connections.Count); captured = true; }
+                        // UNI-PERF-013 — the compare's (before, advanced) snapshot pair travels with the candidate, so a delivery-pass
+                        // hook fault can put the pre-compare reference back (the generated compare assigns a FRESH array, so the undo is
+                        // exact) and the next tick re-produces this very delta instead of losing it with a snapshot that already moved.
                         AddPendingCandidate(netId, subId, handler.MethodId, toOwner, toOthers, sub.Instance.GetType(),
-                            policy?.NetworkPriority ?? 1f, timed ? time : 0, relevantMask, flushReliable);
+                            view.Priority, timed ? time : 0, relevantMask, flushReliable, (before, sub.Snapshot));
                     }
                 }
 
@@ -247,15 +247,15 @@ namespace UniNet.Core.Hosting
 
                 foreach (var item in _pending)
                 {
-                    // UNI-PERF-012 — the delivery pass runs user code for every candidate: IsNetworkDormant here, and
-                    // IsNetworkRelevant / NetworkCullDistance / SpawnPose through IsRelevant. One throwing hook — deterministic
-                    // every tick once its deferral is carried in from the previous tick — must cost only that candidate: the
-                    // remaining candidates and the tail flush still complete. Mirrors the object-pass isolation of UNI-PERF-011.
+                    // UNI-PERF-013 — the delivery pass runs user code for every candidate: dormancy and delivery mode through
+                    // TryReadPolicy, and IsNetworkRelevant / NetworkCullDistance / SpawnPose through IsRelevant. One throwing
+                    // hook — deterministic every tick once its deferral is carried in from the previous tick — must cost only
+                    // that candidate: the remaining candidates and the tail flush still complete. Mirrors the object-pass
+                    // isolation above, and both passes read policy through the same single access path.
                     //
-                    // The isolation covers USER CALLBACKS only, hence the hookCall filter: a channel send fault is an engine /
-                    // transport failure and callers rely on it aborting the tick (the tick finally then hands pooled ownership
-                    // back on the abort path — CoreInvariantRegressionTests). hookCall is set immediately before each user
-                    // callback and cleared after; a throw leaves it set, which is exactly the attribution the filter reads.
+                    // The isolation covers USER CALLBACKS only, hence the hookCall filter on the one remaining inline callback
+                    // (IsRelevant): a channel send fault is an engine / transport failure and callers rely on it aborting the tick
+                    // (the tick finally then hands pooled ownership back on the abort path — CoreInvariantRegressionTests).
                     int spent = 0;   // debited in finally: a faulted candidate still pays for every recipient it reached
                     bool hookCall = false;
                     try
@@ -267,15 +267,15 @@ namespace UniNet.Core.Hosting
                         var entry = TryGetEntryNoLock(item.NetId);
                         if (entry == null) { item.ReleaseRecipients(); continue; }   // destroyed mid-tick — drop the deferral
 
-                        var entryPolicy = entry.Instance as IUniNetReplicationPolicy;
-                        bool dormant = false;
-                        if (entryPolicy != null)
+                        // UNI-PERF-013 — the SAME guarded access path the object pass uses; a throw here rejects this candidate
+                        // alone (counted + throttled), and SkipCandidate hands its pre-compare snapshot back so the next tick
+                        // re-produces the very same delta.
+                        if (!TryReadPolicy(item.NetId, item.SubId, entry.Instance, deliveryPass: true, out var view))
                         {
-                            hookCall = true;
-                            dormant = entryPolicy.IsNetworkDormant;
-                            hookCall = false;
+                            SkipCandidate(item, spent);
+                            continue;
                         }
-                        if (dormant)
+                        if (view.Dormant)
                         {
                             // Went dormant — hold the deferrals too. Dropping them would lose changes permanently (the snapshot
                             // was already updated), so they are sent once dormancy is flushed. Held entries are exempt from the
@@ -323,14 +323,7 @@ namespace UniNet.Core.Hosting
                             }
                         }
 
-                        Delivery deliveryMode = Delivery.ReliableOrdered;
-                        if (entryPolicy != null)
-                        {
-                            hookCall = true;
-                            deliveryMode = entryPolicy.NetworkReplicationDelivery;
-                            hookCall = false;
-                        }
-                        bool unreliable = !item.ForceReliable && deliveryMode == Delivery.Unreliable;
+                        bool unreliable = !item.ForceReliable && view.Delivery == Delivery.Unreliable;
                         SpawnPose pose = default;   // R1-F10 — one spawn read per candidate for every deferred recipient
                         // R4/P2 — walk the RECIPIENTS, not every connection: a fresh candidate enumerates its visibility bits
                         // (bit index == connection index), a deferred candidate merge-walks its retained ascending connId set against
@@ -387,10 +380,11 @@ namespace UniNet.Core.Hosting
                     {
                         // A user callback threw: skip this candidate only. An entry that already reached the queue (DeferDelta's
                         // replace-in-place path sets Queued before ForceSendHeld) keeps its pooled words for the next tick; every
-                        // other candidate is retired by the tick finally, which drops the very same views ReleaseRecipients drops
-                        // here. Engine/transport faults miss the filter and still abort the tick, as before.
+                        // other candidate hands its pre-compare snapshot back first (UNI-PERF-013) so the change it carried is
+                        // re-produced next tick instead of disappearing with the advanced snapshot. Engine/transport faults miss
+                        // the filter and still abort the tick, as before.
                         ReportDeliverySkip(item.NetId, item.SubId, fault);
-                        if (!item.Queued) item.ReleaseRecipients();
+                        SkipCandidate(item, spent);
                     }
                     finally
                     {
@@ -442,7 +436,8 @@ namespace UniNet.Core.Hosting
         /// already-captured relevance words are exactly what the previous object initializer read; Seq is assigned here.
         /// </summary>
         private void AddPendingCandidate(ulong netId, byte subId, int methodId, byte[] owner, byte[] others, Type senderType,
-            float priority, double enqueuedAt, ulong relevantMask, bool forceReliable)
+            float priority, double enqueuedAt, ulong relevantMask, bool forceReliable,
+            (object[] Before, object[] Advanced)? snapshotRollback = null)
         {
             var item = _deltaPool.Count > 0 ? _deltaPool.Pop() : new DeferredDelta();
             item.NetId = netId;
@@ -454,6 +449,7 @@ namespace UniNet.Core.Hosting
             item.Priority = priority;
             item.EnqueuedAt = enqueuedAt;
             item.RelevantMask = relevantMask;
+            item.SnapshotRollback = snapshotRollback;
             item.RelevantOverflow = ObjectOverflowWords;
             item.OverflowOffset = _objectOverflowOffset;
             item.OverflowPooled = false;
@@ -556,7 +552,21 @@ namespace UniNet.Core.Hosting
                         var conn = connections[connCursor];
                         if (conn.ConnId != connId) continue;
                         if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001/SCN-002 — same receive gates as the tick send loop
-                        if (!IsRelevant(entry, conn, held.NetId, ref pose)) continue;
+                        // UNI-PERF-013 — the relevance hook is user code too: skip this recipient and keep the frame's other deltas
+                        // and the tail flush, instead of aborting the tick. Nothing needs rolling back — this entry was produced (and
+                        // its snapshot advanced) in an earlier tick, and on the merge-fallback path the newer entry that just replaced
+                        // it in _queueByKey is the retry that heals the skipped recipient.
+                        bool relevant;
+                        try
+                        {
+                            relevant = IsRelevant(entry, conn, held.NetId, ref pose);
+                        }
+                        catch (Exception fault)
+                        {
+                            ReportDeliverySkip(held.NetId, held.SubId, fault);
+                            continue;
+                        }
+                        if (!relevant) continue;
                         spent += DeliverCandidate(held, entry, conn, connCursor, unreliable: false);   // reliable — the merge fallback must not ride the lossy stream
                     }
                 }
@@ -737,6 +747,73 @@ namespace UniNet.Core.Hosting
             if (LogThrottle.ReportDeliveryFault(netId))
                 UniNetEnvironment.LogFault(new InvalidOperationException(
                     $"UniNet 전달 스킵 — 사용자 콜백 예외 (netId {netId}, subId {subId}).", fault));
+        }
+
+        /// <summary>
+        /// UNI-PERF-013 — THE single guarded access path for the replication tick's user policy reads. The object pass reads
+        /// the four scheduling members once per object, before any delta exists; the delivery pass re-reads dormancy and
+        /// delivery mode per candidate (a deferral outlives the tick that produced it). Nothing else in the tick touches
+        /// <see cref="IUniNetReplicationPolicy"/> members — <c>IsRelevant</c> is the other sanctioned site and is itself always
+        /// called from a guarded unit.
+        /// </summary>
+        /// <remarks>
+        /// A throwing getter is not an engine fault: it costs the enclosing unit (one object on the object pass, one candidate on
+        /// the delivery pass), is counted, and is throttled per object — it never aborts the tick. Returning false means "skip this
+        /// unit"; the caller decides what a skip costs (the object pass has produced nothing yet, the delivery pass rolls the
+        /// candidate's snapshot back). The skip surfaces through the pass that hit it: <see cref="VisibilitySkippedCount"/> for the
+        /// object pass, <see cref="DeliverySkippedCount"/> for the delivery pass.
+        /// </remarks>
+        private bool TryReadPolicy(ulong netId, byte subId, object instance, bool deliveryPass, out ReplicationPolicyView view)
+        {
+            view = ReplicationPolicyView.None;
+            if (instance is not IUniNetReplicationPolicy policy) return true;
+            try
+            {
+                view = deliveryPass
+                    ? new ReplicationPolicyView(policy, 0f, policy.NetworkReplicationDelivery, 1f, policy.IsNetworkDormant)
+                    : new ReplicationPolicyView(policy, policy.NetworkUpdateFrequencyHz, policy.NetworkReplicationDelivery,
+                        policy.NetworkPriority, policy.IsNetworkDormant);
+                return true;
+            }
+            catch (Exception fault)
+            {
+                if (deliveryPass) ReportDeliverySkip(netId, subId, fault);
+                else ReportVisibilitySkip(netId, fault);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// UNI-PERF-013 — drops one candidate whose hook faulted, WITHOUT losing the change it carries: the sub's snapshot goes
+        /// back to the pre-compare baseline and the next tick's dirty compare re-produces the identical delta. Two boundaries are
+        /// deliberate: a candidate already re-queued by <c>DeferDelta</c> owns a retained retry (the queue is that promise, so its
+        /// rollout is not undone), and a candidate that already reached at least one recipient (<paramref name="spent"/> &gt; 0)
+        /// keeps the advanced snapshot — replaying it would re-emit collection op deltas the receiver already applied.
+        /// </summary>
+        private void SkipCandidate(DeferredDelta item, int spent)
+        {
+            if (item.Queued) return;
+            if (spent == 0) TryRollbackSnapshot(item);
+            item.ReleaseRecipients();
+        }
+
+        /// <summary>
+        /// UNI-PERF-013 — restores a skipped candidate's pre-compare snapshot so the change it carried survives to the next tick.
+        /// Only a candidate that still owns the sub's baseline may roll back: a newer queued entry for the key means the delta was
+        /// superseded, and a snapshot that no longer matches the array this candidate's compare assigned means a fresher compare
+        /// owns it — undoing that would regress the baseline and put an older absolute state back on the wire.
+        /// </summary>
+        private void TryRollbackSnapshot(DeferredDelta item)
+        {
+            var rollback = item.SnapshotRollback;
+            item.SnapshotRollback = null;
+            if (rollback == null) return;   // baseline / quiescence resend — no compare advanced the snapshot
+            if (_queueByKey.TryGetValue((item.NetId, item.SubId), out var held) && held != item) return;   // superseded by a retained entry
+            var entry = TryGetEntryNoLock(item.NetId);
+            if (entry == null || item.SubId >= entry.Subs.Length) return;   // destroyed mid-tick
+            var sub = entry.Subs[item.SubId];
+            if (!ReferenceEquals(sub.Snapshot, rollback.Value.Advanced)) return;   // already re-produced — keep the fresher baseline
+            sub.Snapshot = rollback.Value.Before;
         }
 
         private void EnsureBatchLists(int count)

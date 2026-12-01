@@ -82,7 +82,7 @@ namespace UniNet.Tests
             Assert.GreaterOrEqual(CountNetId(ch, healthy.NetId), 1, "예외 후보 뒤의 정상 후보는 같은 틱에서 계속 전송된다");
             Assert.GreaterOrEqual(ch.Batches.Count, 1, "틱 꼬리의 배치 플러시도 완주한다");
             Assert.AreEqual(0, server.DeferredSendCount,
-                "던진 후보는 재시도되지 않고 버려진다 — 스냅샷 기반 델타 계약상 다음 변경이 절대값으로 다시 보낸다");
+                "건너뛴 후보는 큐에 남지 않는다 — 재시도는 스냅샷 되돌림으로 수렴해 다음 틱에 같은 델타를 다시 만든다(PERF-013)");
 
             // tick 3 — the fault clears: the object resumes on its next change (deltas carry absolute values, not a replay).
             probe.Armed = false;
