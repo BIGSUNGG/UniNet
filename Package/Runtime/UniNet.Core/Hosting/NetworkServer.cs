@@ -269,6 +269,16 @@ namespace UniNet.Core.Hosting
         public long VisibilitySkippedCount => _visibilitySkipped;
 
         /// <summary>
+        /// UNI-PERF-012 — cumulative replication delta candidates skipped because a user callback threw on the DELIVERY pass
+        /// (IUniNetReplicationPolicy.IsNetworkDormant, NetworkReplicationDelivery, or IsNetworkRelevant / NetworkCullDistance and the
+        /// spawn transform through IsRelevant). Only that candidate is skipped: the remaining candidates and the tail flush still
+        /// complete. Channel send faults are NOT counted — transporting failures still abort the tick. A skipped candidate is dropped
+        /// (a retained queue entry keeps its state), and deltas carry absolute per-field state, so the object re-converges on its next
+        /// change. Observation counter (main thread).
+        /// </summary>
+        public long DeliverySkippedCount => _deliverySkipped;
+
+        /// <summary>
         /// FR-06 — cumulative deferrals coalesced into an already-queued entry for the same (NetId, SubId). The retained
         /// entry is rewritten to the LATEST full state (semantic-preserving replacement: any receiver converges from any
         /// prior state, collections included — a tag-1 full, never an op-delta replay). Observation counter (main thread).

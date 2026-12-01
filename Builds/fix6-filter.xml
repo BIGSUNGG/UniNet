@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="1" result="Passed" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-01 00:39:12Z" end-time="2026-12-01 00:39:12Z" duration="0.1327451">
+  <test-suite type="TestSuite" id="1000" name="Sandbox" fullname="Sandbox" runstate="Runnable" testcasecount="523" result="Passed" start-time="2026-12-01 00:39:12Z" end-time="2026-12-01 00:39:12Z" duration="0.132745" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="EditMode" />
+    </properties>
+    <test-suite type="Assembly" id="1615" name="UniNet.Tests.EditMode.dll" fullname="C:/Projects/DS/UniNet/Sandbox/Library/ScriptAssemblies/UniNet.Tests.EditMode.dll" runstate="Runnable" testcasecount="523" result="Passed" start-time="2026-12-01 00:39:12Z" end-time="2026-12-01 00:39:12Z" duration="0.123119" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="48424" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <test-suite type="TestSuite" id="1616" name="UniNet" fullname="UniNet" runstate="Runnable" testcasecount="523" result="Passed" start-time="2026-12-01 00:39:12Z" end-time="2026-12-01 00:39:12Z" duration="0.121658" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-suite type="TestSuite" id="1617" name="Tests" fullname="UniNet.Tests" runstate="Runnable" testcasecount="523" result="Passed" start-time="2026-12-01 00:39:12Z" end-time="2026-12-01 00:39:12Z" duration="0.120714" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-suite type="TestFixture" id="1105" name="DeliveryFaultIsolationTests" fullname="UniNet.Tests.DeliveryFaultIsolationTests" classname="UniNet.Tests.DeliveryFaultIsolationTests" runstate="Runnable" testcasecount="1" result="Passed" start-time="2026-12-01 00:39:12Z" end-time="2026-12-01 00:39:12Z" duration="0.108250" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1106" name="전달_패스_훅_예외는_해당_후보만_건너뛰고_같은_틱의_다른_델타와_플러시는_완주한다" fullname="UniNet.Tests.DeliveryFaultIsolationTests.전달_패스_훅_예외는_해당_후보만_건너뛰고_같은_틱의_다른_델타와_플러시는_완주한다" methodname="전달_패스_훅_예외는_해당_후보만_건너뛰고_같은_틱의_다른_델타와_플러시는_완주한다" classname="UniNet.Tests.DeliveryFaultIsolationTests" runstate="Runnable" seed="1970060779" result="Passed" start-time="2026-12-01 00:39:12Z" end-time="2026-12-01 00:39:12Z" duration="0.093301" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[Saving results to: C:/Projects/DS/UniNet/Builds/fix6-filter.xml
+]]></output>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>
