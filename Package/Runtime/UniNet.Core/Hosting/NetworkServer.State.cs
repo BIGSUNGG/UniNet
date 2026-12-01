@@ -95,6 +95,7 @@ namespace UniNet.Core.Hosting
         private long _deferredForcedSends;   // FR-06 — entries force-sent past the budget because the queue hit the cap
         private long _baselineSkipped;   // SEC-005 — baseline objects skipped by a policy/transform fault (fault-logged, counter is public)
         private long _visibilitySkipped;   // UNI-PERF-011 — objects skipped for a tick by a visibility/dormancy hook fault (counter is public)
+        private long _deliverySkipped;   // UNI-PERF-012 — delta candidates skipped on the delivery pass by a hook/channel fault (counter is public)
 
         // UNI-PERF-007 — candidates released after a tick are reused instead of re-allocated (a changed sub used to allocate one
         // DeferredDelta per tick). Only non-queued candidates ever enter; queued ones keep their payloads and words.

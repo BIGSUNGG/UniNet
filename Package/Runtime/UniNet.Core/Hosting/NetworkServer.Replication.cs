@@ -247,116 +247,163 @@ namespace UniNet.Core.Hosting
 
                 foreach (var item in _pending)
                 {
-                    // R2-F06 — lock-free registry read: the tick runs on the main thread and every _objects mutation
-                    // (RegisterSceneObject / RegisterDynamicObject / DestroyObject) is reachable only from main-thread
-                    // paths, so contending on _gate per candidate (2000 locks a tick, against the DRPC dispatch thread's
-                    // Get/GetEntry) bought nothing. The public GetEntry keeps its lock for the off-main callers.
-                    var entry = TryGetEntryNoLock(item.NetId);
-                    if (entry == null) { item.ReleaseRecipients(); continue; }   // destroyed mid-tick — drop the deferral
+                    // UNI-PERF-012 — the delivery pass runs user code for every candidate: IsNetworkDormant here, and
+                    // IsNetworkRelevant / NetworkCullDistance / SpawnPose through IsRelevant. One throwing hook — deterministic
+                    // every tick once its deferral is carried in from the previous tick — must cost only that candidate: the
+                    // remaining candidates and the tail flush still complete. Mirrors the object-pass isolation of UNI-PERF-011.
+                    //
+                    // The isolation covers USER CALLBACKS only, hence the hookCall filter: a channel send fault is an engine /
+                    // transport failure and callers rely on it aborting the tick (the tick finally then hands pooled ownership
+                    // back on the abort path — CoreInvariantRegressionTests). hookCall is set immediately before each user
+                    // callback and cleared after; a throw leaves it set, which is exactly the attribution the filter reads.
+                    int spent = 0;   // debited in finally: a faulted candidate still pays for every recipient it reached
+                    bool hookCall = false;
+                    try
+                    {
+                        // R2-F06 — lock-free registry read: the tick runs on the main thread and every _objects mutation
+                        // (RegisterSceneObject / RegisterDynamicObject / DestroyObject) is reachable only from main-thread
+                        // paths, so contending on _gate per candidate (2000 locks a tick, against the DRPC dispatch thread's
+                        // Get/GetEntry) bought nothing. The public GetEntry keeps its lock for the off-main callers.
+                        var entry = TryGetEntryNoLock(item.NetId);
+                        if (entry == null) { item.ReleaseRecipients(); continue; }   // destroyed mid-tick — drop the deferral
 
-                    var entryPolicy = entry.Instance as IUniNetReplicationPolicy;
-                    if (entryPolicy != null && entryPolicy.IsNetworkDormant)
-                    {
-                        // Went dormant — hold the deferrals too. Dropping them would lose changes permanently (the snapshot
-                        // was already updated), so they are sent once dormancy is flushed. Held entries are exempt from the
-                        // FR-06 cap force-send: dormancy halts candidate production, so holds are bounded by the object count.
-                        DeferDelta(item, entry, connections, ref recipientIds);
-                        continue;
-                    }
-
-                    // FR-06 ordering invariant — a key whose (coalesced, latest-full) entry is STILL QUEUED must not put a
-                    // FRESH delta on the wire: FastArray op deltas carry absolute element indices, so an op produced after
-                    // the queued full's state presumes elements the receiver never saw (its last wire state is an older full)
-                    // — the receiver-side Insert lands out of range (isolated per-entry in the batch, but the entry is lost
-                    // until a later full). Deferring the fresh candidate into the queued entry merges both into the latest
-                    // full, which force-sends intact — the key's wire stream stays index-continuous end to end.
-                    // (Every _pending item here has Queued == false: queue items had the flag cleared before the loop, and
-                    // items deferred DURING the loop are not re-visited — the check below is on the key, not the flag.)
-                    if (QueueHoldsKey(item.NetId, item.SubId))
-                    {
-                        DeferDelta(item, entry, connections, ref recipientIds);
-                        continue;
-                    }
-
-                    int size = Math.Max(item.Owner?.Length ?? 0, item.Others?.Length ?? 0);
-                    bool forceThrough = false;   // FR-06 — set when the deferred-queue cap forces this candidate through the budget
-                    bool globalOk = budgetLeft >= size || (budget > 0 && size > budget);   // force-send a single delta larger than the budget (anti-starvation)
-                    bool typeOk = true;
-                    if (_typeBudgetLeft.TryGetValue(item.SenderType, out int typeLeft))
-                    {
-                        _channelBudgets.TryGetValue(item.SenderType, out int typeBudget);
-                        typeOk = typeLeft >= size || (typeBudget > 0 && size > typeBudget);
-                    }
-                    if (!globalOk || !typeOk)
-                    {
-                        // FR-06 — the queue holds at most one entry per (NetId, SubId) after coalescing, so a FULL queue means
-                        // more DISTINCT overloaded subs than the cap. Silent loss is forbidden: force this entry through the
-                        // budget (same precedent as a single delta larger than the budget). Bounded — the burst drains the
-                        // queue back under the cap — and explicit via DeferredForcedSendCount (counted below only when the
-                        // forced candidate actually reached a recipient — an entry with no eligible recipient is not a send).
-                        if (_queue.Count >= MaxDeferredDeltas)
-                            forceThrough = true;
-                        else
+                        var entryPolicy = entry.Instance as IUniNetReplicationPolicy;
+                        bool dormant = false;
+                        if (entryPolicy != null)
                         {
-                            DeferDelta(item, entry, connections, ref recipientIds);   // EnqueuedAt is preserved so the starvation boost keeps growing
+                            hookCall = true;
+                            dormant = entryPolicy.IsNetworkDormant;
+                            hookCall = false;
+                        }
+                        if (dormant)
+                        {
+                            // Went dormant — hold the deferrals too. Dropping them would lose changes permanently (the snapshot
+                            // was already updated), so they are sent once dormancy is flushed. Held entries are exempt from the
+                            // FR-06 cap force-send: dormancy halts candidate production, so holds are bounded by the object count.
+                            DeferDelta(item, entry, connections, ref recipientIds);
                             continue;
                         }
-                    }
 
-                    int spent = 0;
-                    bool unreliable = !item.ForceReliable
-                        && (entryPolicy?.NetworkReplicationDelivery ?? Delivery.ReliableOrdered) == Delivery.Unreliable;
-                    SpawnPose pose = default;   // R1-F10 — one spawn read per candidate for every deferred recipient
-                    // R4/P2 — walk the RECIPIENTS, not every connection: a fresh candidate enumerates its visibility bits
-                    // (bit index == connection index), a deferred candidate merge-walks its retained ascending connId set against
-                    // the ascending snapshot. Both visit the recipients in the same index-ascending order the previous full
-                    // connection scan visited them in, so every connection's batch keeps the identical entry order — only the
-                    // non-recipient connections (R ≪ C under spatial culling) stop being touched per candidate.
-                    if (item.Recipients != null)
-                    {
-                        int recipientCursor = 0;
-                        int connCursor = 0;   // monotonic — the fast-forward never rewinds
-                        while (recipientCursor < item.Recipients.Length)
+                        // FR-06 ordering invariant — a key whose (coalesced, latest-full) entry is STILL QUEUED must not put a
+                        // FRESH delta on the wire: FastArray op deltas carry absolute element indices, so an op produced after
+                        // the queued full's state presumes elements the receiver never saw (its last wire state is an older full)
+                        // — the receiver-side Insert lands out of range (isolated per-entry in the batch, but the entry is lost
+                        // until a later full). Deferring the fresh candidate into the queued entry merges both into the latest
+                        // full, which force-sends intact — the key's wire stream stays index-continuous end to end.
+                        // (Every _pending item here has Queued == false: queue items had the flag cleared before the loop, and
+                        // items deferred DURING the loop are not re-visited — the check below is on the key, not the flag.)
+                        if (QueueHoldsKey(item.NetId, item.SubId))
                         {
-                            int recipientIndex = recipientCursor++;
-                            if (!item.IsRecipientIndex(recipientIndex)) continue;
-                            long connId = item.Recipients[recipientIndex];
-                            // Both sequences strictly ascending and unique (attach appends monotonic IDs, removal never reorders):
-                            // a connId that detached since the deferral simply finds no match here.
-                            while (connCursor < connections.Count && connections[connCursor].ConnId < connId) connCursor++;
-                            if (connCursor >= connections.Count) break;   // no later recipient can match either
-                            var conn = connections[connCursor];
-                            if (conn.ConnId != connId) continue;
-                            if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001/SCN-002
-                            if (!IsRelevant(entry, conn, item.NetId, ref pose)) continue;
-                            spent += DeliverCandidate(item, entry, conn, connCursor, unreliable);
+                            DeferDelta(item, entry, connections, ref recipientIds);
+                            continue;
                         }
-                    }
-                    else
-                    {
-                        // Fresh candidates use this tick's index-stable visibility bits — inline word, then the captured ones.
-                        var overflow = item.RelevantOverflow;
-                        int wordCount = (connections.Count + 63) / 64;
-                        for (int w = 0; w < wordCount; w++)
+
+                        int size = Math.Max(item.Owner?.Length ?? 0, item.Others?.Length ?? 0);
+                        bool forceThrough = false;   // FR-06 — set when the deferred-queue cap forces this candidate through the budget
+                        bool globalOk = budgetLeft >= size || (budget > 0 && size > budget);   // force-send a single delta larger than the budget (anti-starvation)
+                        bool typeOk = true;
+                        if (_typeBudgetLeft.TryGetValue(item.SenderType, out int typeLeft))
                         {
-                            ulong word = w == 0 ? item.RelevantMask : overflow[item.OverflowOffset + w - 1];
-                            while (word != 0)
+                            _channelBudgets.TryGetValue(item.SenderType, out int typeBudget);
+                            typeOk = typeLeft >= size || (typeBudget > 0 && size > typeBudget);
+                        }
+                        if (!globalOk || !typeOk)
+                        {
+                            // FR-06 — the queue holds at most one entry per (NetId, SubId) after coalescing, so a FULL queue means
+                            // more DISTINCT overloaded subs than the cap. Silent loss is forbidden: force this entry through the
+                            // budget (same precedent as a single delta larger than the budget). Bounded — the burst drains the
+                            // queue back under the cap — and explicit via DeferredForcedSendCount (counted below only when the
+                            // forced candidate actually reached a recipient — an entry with no eligible recipient is not a send).
+                            if (_queue.Count >= MaxDeferredDeltas)
+                                forceThrough = true;
+                            else
                             {
-                                int bit = LowestBitIndex(word);
-                                word &= word - 1;   // clear the lowest set bit
-                                int index = (w << 6) + bit;
-                                if (index >= connections.Count) continue;   // defensive — bits are only ever set for live connections
-                                var conn = connections[index];
-                                if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001 — undeclared connections receive no replication until approval; SCN-002 — scene-held connections wait for their ready report
-                                spent += DeliverCandidate(item, entry, conn, index, unreliable);
+                                DeferDelta(item, entry, connections, ref recipientIds);   // EnqueuedAt is preserved so the starvation boost keeps growing
+                                continue;
                             }
                         }
+
+                        Delivery deliveryMode = Delivery.ReliableOrdered;
+                        if (entryPolicy != null)
+                        {
+                            hookCall = true;
+                            deliveryMode = entryPolicy.NetworkReplicationDelivery;
+                            hookCall = false;
+                        }
+                        bool unreliable = !item.ForceReliable && deliveryMode == Delivery.Unreliable;
+                        SpawnPose pose = default;   // R1-F10 — one spawn read per candidate for every deferred recipient
+                        // R4/P2 — walk the RECIPIENTS, not every connection: a fresh candidate enumerates its visibility bits
+                        // (bit index == connection index), a deferred candidate merge-walks its retained ascending connId set against
+                        // the ascending snapshot. Both visit the recipients in the same index-ascending order the previous full
+                        // connection scan visited them in, so every connection's batch keeps the identical entry order — only the
+                        // non-recipient connections (R ≪ C under spatial culling) stop being touched per candidate.
+                        if (item.Recipients != null)
+                        {
+                            int recipientCursor = 0;
+                            int connCursor = 0;   // monotonic — the fast-forward never rewinds
+                            while (recipientCursor < item.Recipients.Length)
+                            {
+                                int recipientIndex = recipientCursor++;
+                                if (!item.IsRecipientIndex(recipientIndex)) continue;
+                                long connId = item.Recipients[recipientIndex];
+                                // Both sequences strictly ascending and unique (attach appends monotonic IDs, removal never reorders):
+                                // a connId that detached since the deferral simply finds no match here.
+                                while (connCursor < connections.Count && connections[connCursor].ConnId < connId) connCursor++;
+                                if (connCursor >= connections.Count) break;   // no later recipient can match either
+                                var conn = connections[connCursor];
+                                if (conn.ConnId != connId) continue;
+                                if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001/SCN-002
+                                hookCall = true;
+                                bool relevant = IsRelevant(entry, conn, item.NetId, ref pose);
+                                hookCall = false;
+                                if (!relevant) continue;
+                                spent += DeliverCandidate(item, entry, conn, connCursor, unreliable);
+                            }
+                        }
+                        else
+                        {
+                            // Fresh candidates use this tick's index-stable visibility bits — inline word, then the captured ones.
+                            var overflow = item.RelevantOverflow;
+                            int wordCount = (connections.Count + 63) / 64;
+                            for (int w = 0; w < wordCount; w++)
+                            {
+                                ulong word = w == 0 ? item.RelevantMask : overflow[item.OverflowOffset + w - 1];
+                                while (word != 0)
+                                {
+                                    int bit = LowestBitIndex(word);
+                                    word &= word - 1;   // clear the lowest set bit
+                                    int index = (w << 6) + bit;
+                                    if (index >= connections.Count) continue;   // defensive — bits are only ever set for live connections
+                                    var conn = connections[index];
+                                    if (conn.Disconnected || !conn.VersionApproved || conn.AwaitingSceneReady) continue;   // CON-001 — undeclared connections receive no replication until approval; SCN-002 — scene-held connections wait for their ready report
+                                    spent += DeliverCandidate(item, entry, conn, index, unreliable);
+                                }
+                            }
+                        }
+                        item.ReleaseRecipients();
+                        if (forceThrough && spent > 0) _deferredForcedSends++;   // count actual forced deliveries, not zero-recipient attempts
                     }
-                    item.ReleaseRecipients();
-                    if (forceThrough && spent > 0) _deferredForcedSends++;   // count actual forced deliveries, not zero-recipient attempts
-                    budgetLeft = Math.Max(0, budgetLeft - spent);
-                    if (_typeBudgetLeft.TryGetValue(item.SenderType, out int typeRemaining))   // one probe + one write instead of ContainsKey + two indexers
-                        _typeBudgetLeft[item.SenderType] = Math.Max(0, typeRemaining - spent);
+                    catch (Exception fault) when (hookCall)
+                    {
+                        // A user callback threw: skip this candidate only. An entry that already reached the queue (DeferDelta's
+                        // replace-in-place path sets Queued before ForceSendHeld) keeps its pooled words for the next tick; every
+                        // other candidate is retired by the tick finally, which drops the very same views ReleaseRecipients drops
+                        // here. Engine/transport faults miss the filter and still abort the tick, as before.
+                        ReportDeliverySkip(item.NetId, item.SubId, fault);
+                        if (!item.Queued) item.ReleaseRecipients();
+                    }
+                    finally
+                    {
+                        // Budget accounting stays honest on the fault path: recipients reached before the throw were transmitted,
+                        // so they must not be re-spent by the next candidate — otherwise a deterministic fault would silently
+                        // disable the budget for the recipients it keeps reaching. A deferral (spent == 0) pays nothing.
+                        if (spent > 0)
+                        {
+                            budgetLeft = Math.Max(0, budgetLeft - spent);
+                            if (_typeBudgetLeft.TryGetValue(item.SenderType, out int typeRemaining))
+                                _typeBudgetLeft[item.SenderType] = Math.Max(0, typeRemaining - spent);
+                        }
+                    }
                 }
 
                 // Tail flush — at most two batch messages per connection this tick (one reliable, one unreliable)
@@ -676,6 +723,20 @@ namespace UniNet.Core.Hosting
             if (LogThrottle.ReportVisibilityFault(netId))
                 UniNetEnvironment.LogFault(new InvalidOperationException(
                     $"UniNet 가시성 스킵 — 사용자 훅 예외 (netId {netId}).", fault));
+        }
+
+        /// <summary>
+        /// UNI-PERF-012 — one delta candidate skipped on the delivery pass because a user hook (dormancy, delivery mode, or
+        /// relevancy/cull/spawn pose through <c>IsRelevant</c>) threw. The candidate alone is dropped, the fault is throttled per
+        /// object and counted; the remaining candidates and the tail flush still complete, so a throwing hook cannot freeze
+        /// replication for every object that shares the tick.
+        /// </summary>
+        private void ReportDeliverySkip(ulong netId, byte subId, Exception fault)
+        {
+            _deliverySkipped++;
+            if (LogThrottle.ReportDeliveryFault(netId))
+                UniNetEnvironment.LogFault(new InvalidOperationException(
+                    $"UniNet 전달 스킵 — 사용자 콜백 예외 (netId {netId}, subId {subId}).", fault));
         }
 
         private void EnsureBatchLists(int count)

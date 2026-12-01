@@ -1,3 +1,11 @@
+## 0.31.4
+
+**전달 패스 사용자 훅 예외 격리(UNI-PERF-012) — 와이어·기존 공개 동작 불변.**
+
+### Fixed
+
+- **전달 패스의 사용자 훅 예외가 복제 틱을 중단(UNI-PERF-012, 감사)** — 복제 틱 2차(전달) 패스가 후보마다 `IUniNetReplicationPolicy.IsNetworkDormant`·`NetworkReplicationDelivery`·`IsRelevant`(사용자 relevancy·cull distance·스폰 transform)를 격리 없이 호출했다. 1차에서 예산 초과로 연기된 후보는 다음 틱 전달 패스로 되돌아오므로 결정론적으로 던지는 훅 1개면 매 틱 재현되고, 중단되면 1차 델타는 flush 되지 않은 채 스냅샷만 전진해 해당 필드가 값이 다시 바뀔 때까지 수신자에서 발산했다(UNI-PERF-011 격리는 1차 객체 루프에만 적용된 비대칭). 사용자 콜백 호출만 후보 단위 try/catch 로 격리해 예외 후보 하나를 그 틱에서 버리고 나머지 후보·틱 꼬리 flush 는 완주시킨다. 관측: `NetworkServer.DeliverySkippedCount` + sub 당 5초 스로틀 `LogFault` 1건. 채널 송신 예외는 종전대로 틱을 중단시킨다(abort 시 pooled 소유권 반환 계약 유지 — `CoreInvariantRegressionTests`). 델타는 필드별 절대값이라 버려진 후보는 다음 변경에서 수렴하고, 이미 큐에 들어간 항목은 상태를 보존한다. 문서: `Document/features/replication-batching-delivery.md`·`Document/features/rpc-interest-filter.md`. 검증: `DeliveryFaultIsolationTests` 1건, 되돌림 프로브 **1/1 실패**(`Builds/fix6-revert.xml`), EditMode 523(522 passed / 0 failed / 1 skipped), 2proc 8/8, `validate-package.sh --tag v0.31.4` PASS.
+
 ## 0.31.3
 
 **동봉 스택 승격 — DRPC 3.11.2 · Communication 3.4.2 · MessageProtocol 3.6.5.** 기능·와이어 변경 없음.

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="1" result="Failed(Child)" total="1" passed="0" failed="1" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-01 00:43:43Z" end-time="2026-12-01 00:43:43Z" duration="0.2991688">
+  <test-suite type="TestSuite" id="1000" name="Sandbox" fullname="Sandbox" runstate="Runnable" testcasecount="523" result="Failed" site="Child" start-time="2026-12-01 00:43:43Z" end-time="2026-12-01 00:43:43Z" duration="0.299169" total="1" passed="0" failed="1" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="EditMode" />
+    </properties>
+    <failure>
+      <message><![CDATA[One or more child tests had errors]]></message>
+    </failure>
+    <test-suite type="Assembly" id="1615" name="UniNet.Tests.EditMode.dll" fullname="C:/Projects/DS/UniNet/Sandbox/Library/ScriptAssemblies/UniNet.Tests.EditMode.dll" runstate="Runnable" testcasecount="523" result="Failed" site="Child" start-time="2026-12-01 00:43:43Z" end-time="2026-12-01 00:43:43Z" duration="0.271790" total="1" passed="0" failed="1" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="60636" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <failure>
+        <message><![CDATA[One or more child tests had errors]]></message>
+      </failure>
+      <test-suite type="TestSuite" id="1616" name="UniNet" fullname="UniNet" runstate="Runnable" testcasecount="523" result="Failed" site="Child" start-time="2026-12-01 00:43:43Z" end-time="2026-12-01 00:43:43Z" duration="0.262843" total="1" passed="0" failed="1" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <failure>
+          <message><![CDATA[One or more child tests had errors]]></message>
+        </failure>
+        <test-suite type="TestSuite" id="1617" name="Tests" fullname="UniNet.Tests" runstate="Runnable" testcasecount="523" result="Failed" site="Child" start-time="2026-12-01 00:43:43Z" end-time="2026-12-01 00:43:43Z" duration="0.254799" total="1" passed="0" failed="1" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <failure>
+            <message><![CDATA[One or more child tests had errors]]></message>
+          </failure>
+          <test-suite type="TestFixture" id="1105" name="DeliveryFaultIsolationTests" fullname="UniNet.Tests.DeliveryFaultIsolationTests" classname="UniNet.Tests.DeliveryFaultIsolationTests" runstate="Runnable" testcasecount="1" result="Failed" site="Child" start-time="2026-12-01 00:43:43Z" end-time="2026-12-01 00:43:43Z" duration="0.214454" total="1" passed="0" failed="1" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <failure>
+              <message><![CDATA[One or more child tests had errors]]></message>
+            </failure>
+            <test-case id="1106" name="전달_패스_훅_예외는_해당_후보만_건너뛰고_같은_틱의_다른_델타와_플러시는_완주한다" fullname="UniNet.Tests.DeliveryFaultIsolationTests.전달_패스_훅_예외는_해당_후보만_건너뛰고_같은_틱의_다른_델타와_플러시는_완주한다" methodname="전달_패스_훅_예외는_해당_후보만_건너뛰고_같은_틱의_다른_델타와_플러시는_완주한다" classname="UniNet.Tests.DeliveryFaultIsolationTests" runstate="Runnable" seed="1764269204" result="Failed" start-time="2026-12-01 00:43:43Z" end-time="2026-12-01 00:43:43Z" duration="0.184650" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <failure>
+                <message><![CDATA[  전달 패스의 훅 예외는 후보 단위로 격리되어 틱 전체를 중단하지 않는다
+  Expected: No Exception to be thrown
+  But was:  <System.InvalidOperationException: PERF-012 probe fault (user dormancy hook)
+  at UniNet.Tests.DeliveryFaultIsolationTests+FaultingDormancyProbe.get_IsNetworkDormant () [0x00018] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\DeliveryFaultIsolationTests.cs:121 
+  at UniNet.Core.Hosting.NetworkServer.TickReplicationCore (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x00a62] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:392 
+  at UniNet.Core.Hosting.NetworkServer.TickReplication (System.Collections.Generic.IReadOnlyList`1[T] objects, System.Double time) [0x0001a] in C:\Projects\DS\UniNet\Package\Runtime\UniNet.Core\Hosting\NetworkServer.Replication.cs:55 
+  at UniNet.Tests.DeliveryFaultIsolationTests+<>c__DisplayClass5_0.<전달_패스_훅_예외는_해당_후보만_건너뛰고_같은_틱의_다른_델타와_플러시는_완주한다>b__0 () [0x00000] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\DeliveryFaultIsolationTests.cs:76 
+  at NUnit.Framework.Constraints.ThrowsConstraint+VoidInvocationDescriptor.Invoke () [0x00000] in <f577cd9686154d6ab10efd7e65e64366>:0 
+  at NUnit.Framework.Constraints.ThrowsConstraint+ExceptionInterceptor.Intercept (System.Object invocation) [0x00041] in <f577cd9686154d6ab10efd7e65e64366>:0 >
+]]></message>
+                <stack-trace><![CDATA[at UniNet.Tests.DeliveryFaultIsolationTests.전달_패스_훅_예외는_해당_후보만_건너뛰고_같은_틱의_다른_델타와_플러시는_완주한다 () [0x001b6] in C:\Projects\DS\UniNet\Sandbox\Assets\Tests\EditMode\DeliveryFaultIsolationTests.cs:76
+]]></stack-trace>
+              </failure>
+              <output><![CDATA[Saving results to: C:/Projects/DS/UniNet/Builds/fix6-revert.xml
+]]></output>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>
