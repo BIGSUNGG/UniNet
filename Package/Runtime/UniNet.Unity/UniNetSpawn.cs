@@ -164,6 +164,9 @@ namespace UniNet.Unity
                 for (int i = 0; i < renderers.Length; i++)
                 {
                     if (renderers[i] == null) continue;
+                    // UNI-F7-01: record only what this hide switches off. A renderer the game itself disabled stays off,
+                    // otherwise the later show would switch on what the game turned off.
+                    if (!renderers[i].enabled) continue;
                     renderers[i].enabled = false;
                     hidden.Add(renderers[i]);
                 }
