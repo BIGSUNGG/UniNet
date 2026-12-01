@@ -1,3 +1,13 @@
+## 0.31.9
+
+**동봉 의존성 정합(DRPC 3.11.3 · Communication 3.4.3) — 코드·와이어 불변.**
+
+### Changed
+
+- **동봉 DLL 갱신** — DRPC 3.11.3, Communication 3.4.3(RUDP/TCP/Shared 7종), MessageProtocol 3.6.5. DRPC 3.11.3 은 Communication 3.4.3 의 주소별 연결 시도 레이트(`ConnectionAttemptsPerSecond`)를 포함한다.
+
+- **검증** — EditMode 534(533 통과·0 실패·1 건너뜀), 2프로세스 8 PASS/0 FAIL, `validate-package.sh --tag v0.31.9` PASS.
+
 ## 0.31.8
 
 **숨김 상태로 파괴된 인스턴스가 렌더러를 되살린 뒤 풀로 돌아간다(UNI-F8-01) — 와이어·기본 설정 동작 불변.**
